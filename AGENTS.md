@@ -142,7 +142,7 @@ Do **NOT** violate these when modifying the codebase:
   - Keep branding strictly `CFMail.app` (menubar) and `Cloudflare Mail.app` (forge window).
   - Do **not** add a top "Latest OTP" banner or duplicate `+ Domain` button inside `Cloudflare Mail.app` (window titles must stay symmetrical and centered).
   - Preserve **OLED Cyber Cobalt** (Dark) + **Daylight Cobalt** (Light) crisp geometry (`14px` windows, `9px` inputs/buttons, zero cloudy haze).
-  - Preserve **Hybrid Pinned + Searchable Pickers** in `Cloudflare Mail.app` (address switcher `N ▾` → `Addresses.app`, domain switcher `@domain ▾` → `SelectDomain.app`, and `#pinnedRow` shown only when pinned `★` addresses exist — zero horizontal chip scrolling), clean domain switching, and 2-tap inline delete confirmation (`armOrConfirm`).
+  - Preserve **Zero-Scroll Smart Recent Bar + Searchable Pickers** in `Cloudflare Mail.app` (`● Alamat (N) ▾` → `Addresses.app`, top 3–4 stable wrapped chips with zero horizontal scrolling, domain switcher `@domain ▾` → `SelectDomain.app`), clean domain switching, and 2-tap inline delete confirmation (`armOrConfirm`).
   - Preserve **Draft 5 Inbox UX**: Gmail Search Pill (`≡` slide-over drawer with `Utama`, `Semua Kotak Masuk`, `Belum Dibaca`, `Kode OTP`, `Magic Link`), active-filter reset chip (`✕`) hidden in default mode, and conditional Smart Alert bar (`● N baru di ... [Buka →]`).
   - Keep `.gen-btn` flush right on desktop, `iframe.body-iframe` flex full-height inside `.viewer-body`, mobile inputs `>= 16px` (prevents iOS auto-zoom), and zero horizontal overflow down to `360px`.
   - Avoid inline `onclick="..."` with dynamic URLs/strings; attach `addEventListener` cleanly and linkify plain-text URLs via DOM nodes (`createTextNode` + `createElement("a")`).

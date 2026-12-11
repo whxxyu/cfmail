@@ -168,11 +168,10 @@ function renderDomainControls() {
 
 function syncActiveAddressUI(email) {
   const clean = (email || "").trim();
-  $("activeEmail").value = clean;
-  const txt = $("activeEmailText");
-  if (txt) {
-    txt.textContent = clean || (selectedDomain ? `Klik Generate untuk @${selectedDomain}` : "Pilih atau generate alamat");
-    txt.classList.toggle("is-empty", !clean);
+  const el = $("activeEmail");
+  if (el) {
+    el.value = clean;
+    el.placeholder = selectedDomain ? `Klik Generate untuk @${selectedDomain}` : "Pilih atau generate alamat";
   }
   $("copyEmailBtn").disabled = !clean;
 }
@@ -323,19 +322,27 @@ function renderRecentStrip() {
   const active = $("activeEmail").value.trim();
   $("addrCount").textContent = savedInboxes.length;
   syncUnreadIndicators();
-  const pinned = savedInboxes.filter((item) => item.pinned);
-  const row = $("pinnedRow");
-  const chips = $("pinnedChips");
+  const row = $("recentRow");
+  const chips = $("recentChips");
   if (!row || !chips) return;
-  if (!pinned.length) {
+  if (!savedInboxes.length) {
     row.classList.add("hidden");
     chips.innerHTML = "";
     return;
   }
   row.classList.remove("hidden");
-  chips.innerHTML = pinned.map((item) => `
+  const maxChips = window.innerWidth <= 680 ? 3 : 4;
+  let visible = savedInboxes.slice(0, maxChips);
+  if (active && !visible.some((x) => x.email === active)) {
+    const activeItem = savedInboxes.find((x) => x.email === active);
+    if (activeItem) {
+      visible = [...visible.slice(0, Math.max(0, maxChips - 1)), activeItem];
+    }
+  }
+  chips.innerHTML = visible.map((item) => `
     <span class="recent-chip ${item.email === active ? "active" : ""} ${item.unread_count > 0 ? "has-unread" : ""}" data-email="${esc(item.email)}">
       ${item.unread_count > 0 ? '<span class="chip-unread-dot" title="Belum dibaca"></span>' : ""}
+      ${item.pinned ? '<span style="color:var(--star-fg);flex-shrink:0">★</span>' : ""}
       <span>${esc(item.email)}</span>
       ${item.msg_count > 0 ? `<span class="chip-cnt">${item.msg_count}</span>` : ""}
     </span>
@@ -1127,10 +1134,15 @@ applyTheme(localStorage.getItem("cfmail_theme") || "dark");
 
 /* ---------- EVENT BINDINGS ---------- */
 
-$("domainPickerBtn").addEventListener("click", openDomainPickerModal);
-$("mobileBackBtn").addEventListener("click", () => $("desk").classList.remove("mobile-detail"));
-$("openDomainsBtn").addEventListener("click", openDomainsModal);
-$("openAddressesBtn").addEventListener("click", openAddressesModal);
+$("domainPickerBtn")?.addEventListener("click", openDomainPickerModal);
+$("mobileBackBtn")?.addEventListener("click", () => $("desk").classList.remove("mobile-detail"));
+$("openDomainsBtn")?.addEventListener("click", openDomainsModal);
+$("openAddressesBtn")?.addEventListener("click", openAddressesModal);
+$("activeEmail")?.addEventListener("click", openAddressesModal);
+window.addEventListener("resize", () => {
+  clearTimeout(window._cfResizeT);
+  window._cfResizeT = setTimeout(() => { if (savedInboxes.length) renderRecentStrip(); }, 120);
+});
 $("openRetentionBtn").addEventListener("click", openRetentionModal);
 $("openApiBtn").addEventListener("click", openApiModal);
 $("openStatsBtn").addEventListener("click", openStatsModal);

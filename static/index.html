@@ -15,7 +15,7 @@
       if (m) m.setAttribute("content", t === "light" ? "#f4f6fa" : "#000000");
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=oled14" />
+  <link rel="stylesheet" href="/static/app.css?v=oled15" />
 </head>
 <body>
   <div class="os-bg" aria-hidden="true">
@@ -108,15 +108,7 @@
         <div class="forge-body">
           <div class="forge-row">
             <div class="active-addr-wrap">
-              <button id="openAddressesBtn" type="button" class="addr-picker-trigger" title="Ganti atau cari alamat">
-                <span id="addrUnreadDot" class="addr-unread-dot hidden" aria-hidden="true"></span>
-                <span id="activeEmailText" class="active-addr-text">Memuat...</span>
-                <span class="addr-count-pill">
-                  <span id="addrCount">0</span>
-                  <svg class="icon" style="width:11px;height:11px" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-                </span>
-              </button>
-              <input id="activeEmail" type="hidden" value="" />
+              <input id="activeEmail" class="active-addr" type="text" readonly aria-label="Active email address" title="Klik untuk ganti alamat" />
               <button id="copyEmailBtn" class="os-btn copy-addr-btn">
                 <svg class="icon" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                 <span>Copy</span>
@@ -134,9 +126,13 @@
               </button>
             </div>
           </div>
-          <div id="pinnedRow" class="pinned-row hidden">
-            <span class="pinned-lbl">★ Pinned</span>
-            <div id="pinnedChips" class="pinned-chips"></div>
+          <div id="recentRow" class="recent-row hidden">
+            <button id="openAddressesBtn" type="button" class="all-addr-btn">
+              <span id="addrUnreadDot" class="addr-unread-dot hidden" aria-hidden="true"></span>
+              <span>Alamat (<span id="addrCount">0</span>)</span>
+              <svg class="icon" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="recentChips" class="recent-chips"></div>
           </div>
         </div>
       </section>
@@ -239,6 +235,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=oled14"></script>
+  <script src="/static/app.js?v=oled15"></script>
 </body>
 </html>
