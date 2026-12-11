@@ -53,9 +53,9 @@ Most self-hosted temporary email setups require opening inbound **port 25**, man
 | **Zero Port-25 Ingress** | Receives emails over Cloudflare Email Routing → HMAC-signed Cloudflare Email Worker (`worker/cfmail-ingest.js`) → HTTPS `POST /api/ingest`. |
 | **Strict Mode SMTP Reject** | Only active addresses in `Addresses.app` are accepted. Deleted or expired addresses return `404` and are bounced by Cloudflare at the SMTP edge (`550 5.1.1`). |
 | **Encryption at Rest** | Message bodies (`text_body`, `html_body`) and extracted OTP codes are encrypted with **AES-256-GCM** before writing to SQLite WAL. |
-| **HTML & Tracking Guard** | Server-side HTML sanitization via Rust-backed `nh3` + automatic external tracking-pixel neutralization + sandboxed `<iframe sandbox>` preview. |
+| **HTML & Image Guard** | Server-side HTML sanitization via Rust-backed `nh3`, permanent 1×1 tracking-pixel destruction, safe inline `cid:` images, and 1-click external image toggle inside `<iframe sandbox>`. |
 | **Real-Time Delivery** | Instant browser push via **Server-Sent Events** (`GET /api/events`) and zero-latency script automation via `asyncio.Event` long-polling (`GET /api/otp?wait=30`). |
-| **Smart OTP Extraction** | Automatically extracts 4–8 digit verification codes (filtering out false-positive years) and clickable verification links from plain text and HTML emails. |
+| **OTP & Magic Link AI** | Automatically extracts 4–8 digit verification codes and high-confidence **Magic Login / Verify Links** into top spotlight action cards (`Copy OTP` / `Open Link`), with clickable plain-text links. |
 | **Per-Address Retention** | Dynamic retention presets (`1 Day`, `1 Week`, `1 Month`) stored in SQLite; each address maintains its own independent expiry while **Pinned (`★`)** addresses stay permanent. |
 | **OLED Cyber Cobalt UI** | High-contrast pitch-black **OLED Cyber Cobalt** dark mode paired with pure-white **Daylight Cobalt** light mode, crisp hairline borders, and instant theme toggle. |
 | **Dynamic Domain Manager** | Add or remove domains live from `DomainManager.app` with 1-click Cloudflare Email Routing, MX/SPF DNS, and Catch-All Worker auto-provisioning. |

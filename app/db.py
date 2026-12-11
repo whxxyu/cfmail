@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from typing import Any, Iterator
 
 from app.crypto import decrypt_value, encrypt_value
-from app.parser import ParsedEmail
+from app.parser import ParsedEmail, clean_link_list, pick_magic_link
 
 
 def _connect(db_path: str) -> sqlite3.Connection:
@@ -134,6 +134,8 @@ def init_db(
 
 def _row_to_summary(row: sqlite3.Row, enc_key: bytes) -> dict[str, Any]:
     text_body = decrypt_value(enc_key, row["text_body"]) or ""
+    links = clean_link_list(json.loads(row["links_json"] or "[]"))
+    magic_link = pick_magic_link(links, subject=row["subject"] or "", text_body=text_body)
     return {
         "id": row["id"],
         "recipient": row["recipient"],
@@ -141,6 +143,7 @@ def _row_to_summary(row: sqlite3.Row, enc_key: bytes) -> dict[str, Any]:
         "sender": row["sender"],
         "subject": row["subject"],
         "otp_code": decrypt_value(enc_key, row["otp_code"]),
+        "magic_link": magic_link,
         "is_read": bool(row["is_read"]),
         "preview": text_body[:160],
         "received_at": row["received_at"],
@@ -149,16 +152,26 @@ def _row_to_summary(row: sqlite3.Row, enc_key: bytes) -> dict[str, Any]:
 
 
 def _row_to_detail(row: sqlite3.Row, enc_key: bytes) -> dict[str, Any]:
+    text_body = decrypt_value(enc_key, row["text_body"]) or ""
+    html_body = decrypt_value(enc_key, row["html_body"]) or ""
+    links = clean_link_list(json.loads(row["links_json"] or "[]"))
+    magic_link = pick_magic_link(links, subject=row["subject"] or "", text_body=text_body)
+    if magic_link and magic_link in links:
+        links.remove(magic_link)
+        links.insert(0, magic_link)
+    blocked_images = html_body.count("data-cfmail-src=")
     return {
         "id": row["id"],
         "recipient": row["recipient"],
         "domain": row["domain"],
         "sender": row["sender"],
         "subject": row["subject"],
-        "text_body": decrypt_value(enc_key, row["text_body"]) or "",
-        "html_body": decrypt_value(enc_key, row["html_body"]) or "",
+        "text_body": text_body,
+        "html_body": html_body,
         "otp_code": decrypt_value(enc_key, row["otp_code"]),
-        "links": json.loads(row["links_json"] or "[]"),
+        "magic_link": magic_link,
+        "blocked_images": blocked_images,
+        "links": links,
         "is_read": bool(row["is_read"]),
         "received_at": row["received_at"],
         "expires_at": row["expires_at"],

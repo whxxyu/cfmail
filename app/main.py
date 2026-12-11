@@ -171,7 +171,7 @@ async def security_and_logging(request: Request, call_next):
         "default-src 'self'; "
         "script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data:; "
+        "img-src 'self' data: https:; "
         "frame-src 'self' about:; "
         "connect-src 'self'; "
         "frame-ancestors 'none'"

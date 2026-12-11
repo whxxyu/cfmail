@@ -22,7 +22,7 @@ from app.db import (
     set_retention_hours,
     upsert_inbox,
 )
-from app.parser import parse_raw_email
+from app.parser import parse_raw_email, pick_magic_link
 
 
 class TestCFMail(unittest.TestCase):
@@ -61,18 +61,69 @@ class TestCFMail(unittest.TestCase):
 
     def test_envelope_overrides_header_to(self):
         raw = (
-            b"From: sender@example.com\r\n"
+            b"From: Service <sender@example.com>\r\n"
             b"To: undisclosed-recipients:;\r\n"
             b"Subject: OTP 551029\r\n\r\n"
             b"Use 551029 to sign in.\r\n"
         )
         parsed = parse_raw_email(
-            raw, envelope_to="catch@auth.example.net", envelope_from="bounce@example.com"
+            raw,
+            envelope_to="catch@auth.example.net",
+            envelope_from="bounce+12345@mg.example.com",
         )
         self.assertEqual(parsed.recipient, "catch@auth.example.net")
         self.assertEqual(parsed.domain, "auth.example.net")
-        self.assertEqual(parsed.sender, "bounce@example.com")
+        # Human-readable From header is preferred over VERP bounce envelope_from
+        self.assertEqual(parsed.sender, "sender@example.com")
         self.assertEqual(parsed.otp_code, "551029")
+
+    def test_magic_link_detection_and_html_unescape(self):
+        raw = (
+            b"From: App Team <no-reply@service.example>\r\n"
+            b"To: alex@mail.example.com\r\n"
+            b"Subject: Your login link\r\n"
+            b"Content-Type: multipart/alternative; boundary=\"b1\"\r\n\r\n"
+            b"--b1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
+            b"Service: https://service.example\r\n"
+            b"Visit https://service.example/auth/session/alex@mail.example.com?expires=1796993521&signature=07c0487b9e2581843049c7784027\r\n"
+            b"Unsubscribe: https://service.example/unsubscribe?id=1\r\n"
+            b"--b1\r\nContent-Type: text/html; charset=utf-8\r\n\r\n"
+            b"<html><body>"
+            b"<a href=\"https://service.example\">Home</a>"
+            b"<a href=\"https://service.example/auth/session/alex@mail.example.com?expires=1796993521&amp;signature=07c0487b9e2581843049c7784027\">Log in</a>"
+            b"</body></html>\r\n--b1--\r\n"
+        )
+        parsed = parse_raw_email(raw, envelope_from="bounce+834ce3@mg.service.example")
+        expected = "https://service.example/auth/session/alex@mail.example.com?expires=1796993521&signature=07c0487b9e2581843049c7784027"
+        self.assertEqual(parsed.sender, "no-reply@service.example")
+        self.assertEqual(parsed.links[0], expected)
+        self.assertEqual(pick_magic_link(parsed.links, parsed.subject, parsed.text_body), expected)
+        self.assertEqual(len([u for u in parsed.links if "auth/session" in u]), 1)
+
+    def test_pixel_guard_and_inline_cid_images(self):
+        tiny_png_b64 = b"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        raw = (
+            b"From: news@service.example\r\n"
+            b"To: alex@mail.example.com\r\n"
+            b"Subject: Welcome\r\n"
+            b"Content-Type: multipart/related; boundary=\"rel1\"\r\n\r\n"
+            b"--rel1\r\nContent-Type: text/html; charset=utf-8\r\n\r\n"
+            b"<html><body>"
+            b"<img src=\"cid:logo123\" alt=\"Logo\">"
+            b"<img src=\"https://cdn.service.example/banner.png\" width=\"600\" height=\"200\" alt=\"Banner\">"
+            b"<img src=\"https://tracker.service.example/open.gif\" width=\"1\" height=\"1\">"
+            b"</body></html>\r\n"
+            b"--rel1\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <logo123>\r\n\r\n"
+            + tiny_png_b64 +
+            b"\r\n--rel1--\r\n"
+        )
+        parsed = parse_raw_email(raw)
+        # Inline CID resolved to safe data URI immediately
+        self.assertIn("data:image/png;base64,", parsed.html_body)
+        # Tracking pixel permanently destroyed (not even in data-cfmail-src)
+        self.assertNotIn("tracker.service.example/open.gif", parsed.html_body)
+        # Real content image blocked by default but preserved in data-cfmail-src for 1-tap toggle
+        self.assertIn('data-cfmail-src="https://cdn.service.example/banner.png"', parsed.html_body)
 
     def test_indonesian_connector_otp_with_year(self):
         raw = (

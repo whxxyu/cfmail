@@ -1,7 +1,8 @@
-"""MIME email parser, HTML sanitizer, and OTP/link extractor for CFMail."""
+"""MIME email parser, HTML sanitizer, OTP/magic-link extractor, and Pixel Guard for CFMail."""
 
 from __future__ import annotations
 
+import base64
 import email
 import hashlib
 import html
@@ -10,12 +11,15 @@ from dataclasses import dataclass
 from email import policy
 from email.message import EmailMessage
 from email.utils import parseaddr
+from urllib.parse import urlparse
 
 import nh3
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _STYLE_SCRIPT_RE = re.compile(r"<(script|style)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
 _WHITESPACE_RE = re.compile(r"[ \t]+")
+_IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_ATTR_RE = re.compile(r"""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
 
 _KEYWORD_OTP_RE = re.compile(
     r"(?:otp|kode|code|pin|passcode|verif(?:ication|ikasi)|token|security\s+code|konfirmasi)"
@@ -28,7 +32,10 @@ _STANDALONE_DIGIT_OTP_RE = re.compile(r"(?<![#\d./-])\b(\d{4,8})\b(?![\d./-])")
 _URL_RE = re.compile(r"https?://[^\s<>\"'\)\]]+", re.IGNORECASE)
 
 _MAX_MIME_PARTS = 50
+_MAX_INLINE_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB total inline/attached images per email
+_ALLOWED_INLINE_IMG_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 _TRANSPARENT_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+
 _ALLOWED_TAGS = {
     "a", "abbr", "b", "blockquote", "br", "code", "div", "em", "h1", "h2", "h3",
     "h4", "hr", "i", "img", "li", "ol", "p", "pre", "span", "strong", "table",
@@ -36,10 +43,47 @@ _ALLOWED_TAGS = {
 }
 _ALLOWED_ATTRS = {
     "a": {"href", "title"},
-    "img": {"alt", "src", "width", "height"},
+    "img": {"alt", "src", "data-cfmail-src", "width", "height"},
     "td": {"colspan", "rowspan"},
     "th": {"colspan", "rowspan"},
 }
+
+_ASSET_EXT_RE = re.compile(
+    r"\.(?:png|jpe?g|gif|svg|webp|ico|bmp|css|js|mjs|woff2?|ttf|eot|pdf|zip|mp4|mp3)(?:$|\?)",
+    re.IGNORECASE,
+)
+_TRACKER_URL_RE = re.compile(
+    r"(?:/open(?:\.gif|\.png|\.php)?|/pixel|/beacon|/wf/open|/track/open|/o\.gif|/1x1\b|mailtrack)",
+    re.IGNORECASE,
+)
+_IGNORED_PATH_RE = re.compile(
+    r"(?:unsubscribe|opt[-_]?out|preferences|privacy|terms|tos\b|policy|legal|"
+    r"cookies|help|support|contact|about|blog|pricing|status|careers|feedback|faq)",
+    re.IGNORECASE,
+)
+_SOCIAL_HOSTS = {
+    "twitter.com", "x.com", "facebook.com", "fb.com", "instagram.com",
+    "linkedin.com", "youtube.com", "youtu.be", "tiktok.com", "discord.gg",
+    "t.me", "whatsapp.com", "threads.net",
+}
+_MAGIC_PATH_RE = re.compile(
+    r"(?:auth|login|log-in|signin|sign-in|session|magic|verif(?:y|ication)|"
+    r"confirm(?:ation)?|activat(?:e|ion)|validate|callback|sso|oauth|"
+    r"reset|recover(?:y)?|password|invit(?:e|ation)|accept|approve|authoriz(?:e|ation)|"
+    r"redeem|claim|onboard|token|otp|2fa|mfa|check-in)",
+    re.IGNORECASE,
+)
+_MAGIC_QUERY_RE = re.compile(
+    r"(?:^|&)(?:token|signature|sig|code|key|secret|hash|nonce|ticket|session|"
+    r"auth|magic|verify|oobcode|access_token|id_token|action_token|expires|t)=",
+    re.IGNORECASE,
+)
+_LONG_TOKEN_SEG_RE = re.compile(r"/(?=[A-Za-z0-9._~-]{20,})(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9._~-]+")
+_MAGIC_CONTEXT_RE = re.compile(
+    r"(?:magic\s*link|login\s*link|sign[\s-]*in|log[\s-]*in|verify|verifikasi|"
+    r"confirm|konfirmasi|activate|aktivasi|reset\s*password|click\s*(?:here|the\s*button|below)|klik\s*tautan)",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -55,22 +99,60 @@ class ParsedEmail:
     links: list[str]
 
 
-def _sanitize_html(raw_html: str) -> str:
-    """Sanitize HTML and block external tracking pixels in <img> tags."""
-    def _filter_attr(tag: str, attr: str, value: str) -> str | None:
-        if tag == "img" and attr == "src":
-            if value.strip().lower().startswith(("http://", "https://", "//")):
-                return _TRANSPARENT_GIF
-        return value
+def _is_tracking_pixel(src: str, width: str | None, height: str | None) -> bool:
+    """Detect 1x1 or explicit open-tracking pixel images that must stay permanently blocked."""
+    for dim in (width, height):
+        if dim is not None:
+            digits = re.sub(r"[^0-9]", "", dim.strip())
+            if digits.isdigit() and int(digits) <= 2:
+                return True
+    if _TRACKER_URL_RE.search(src):
+        return True
+    return False
 
-    return nh3.clean(
+
+def _rewrite_img_tags(sanitized_html: str) -> str:
+    """Block external <img> loads by default (Pixel Guard); keep non-pixel URLs in data-cfmail-src."""
+    def _replace(match: re.Match[str]) -> str:
+        tag = match.group(0)
+        attrs: dict[str, str] = {}
+        for am in _ATTR_RE.finditer(tag):
+            key = am.group(1).lower()
+            val = html.unescape(am.group(2) if am.group(2) is not None else (am.group(3) if am.group(3) is not None else (am.group(4) or "")))
+            attrs[key] = val
+
+        src = attrs.get("src", "").strip()
+        if not src:
+            return tag
+
+        low = src.lower()
+        if low.startswith(("http://", "https://", "//")):
+            full_url = f"https:{src}" if low.startswith("//") else src
+            is_pixel = _is_tracking_pixel(full_url, attrs.get("width"), attrs.get("height"))
+            attrs["src"] = _TRANSPARENT_GIF
+            attrs.pop("data-cfmail-src", None)
+            if not is_pixel and full_url.lower().startswith(("http://", "https://")):
+                attrs["data-cfmail-src"] = full_url
+        elif not low.startswith("data:image/"):
+            attrs["src"] = _TRANSPARENT_GIF
+            attrs.pop("data-cfmail-src", None)
+
+        rendered = " ".join(f'{k}="{html.escape(v, quote=True)}"' for k, v in attrs.items())
+        return f"<img {rendered}>"
+
+    return _IMG_TAG_RE.sub(_replace, sanitized_html)
+
+
+def _sanitize_html(raw_html: str) -> str:
+    """Sanitize HTML with nh3 and enforce Pixel Guard on external images."""
+    cleaned = nh3.clean(
         raw_html,
         tags=_ALLOWED_TAGS,
         attributes=_ALLOWED_ATTRS,
-        attribute_filter=_filter_attr,
         url_schemes={"http", "https", "mailto", "data"},
         link_rel="noopener noreferrer nofollow",
     )
+    return _rewrite_img_tags(cleaned)
 
 
 def _html_to_text(raw_html: str) -> str:
@@ -108,21 +190,127 @@ def extract_otp(subject: str, text_body: str, html_body: str) -> str | None:
     return None
 
 
-def extract_links(text_body: str, html_body: str) -> list[str]:
-    """Extract unique HTTP/HTTPS URLs from email body."""
+def clean_link_list(links: list[str]) -> list[str]:
+    """Unescape HTML entities, strip trailing punctuation, and deduplicate links."""
     seen: set[str] = set()
-    links: list[str] = []
+    cleaned_list: list[str] = []
+    for raw in links:
+        if not isinstance(raw, str):
+            continue
+        url = html.unescape(raw).strip().rstrip(".,;:!?")
+        if not url.lower().startswith(("http://", "https://")):
+            continue
+        if url not in seen:
+            seen.add(url)
+            cleaned_list.append(url)
+    return cleaned_list
+
+
+def _score_magic_link(url: str, has_magic_context: bool) -> int:
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return -100
+
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return -100
+
+    host = parsed.netloc.lower().split(":")[0]
+    if host in _SOCIAL_HOSTS or any(host.endswith(f".{s}") for s in _SOCIAL_HOSTS):
+        return -100
+
+    path = parsed.path or ""
+    query = parsed.query or ""
+    path_and_query = f"{path}?{query}" if query else path
+
+    # Bare homepage (e.g. https://ola.cv or https://example.com/) is never a magic link
+    if path in ("", "/") and not query:
+        return -100
+
+    if _ASSET_EXT_RE.search(path) or _TRACKER_URL_RE.search(path_and_query):
+        return -100
+    if _IGNORED_PATH_RE.search(path_and_query):
+        return -100
+
+    score = 0
+    path_hits = _MAGIC_PATH_RE.findall(path)
+    if path_hits:
+        score += min(12, 5 * len(set(h.lower() for h in path_hits)))
+
+    query_hits = _MAGIC_QUERY_RE.findall(query)
+    if query_hits:
+        score += min(12, 5 * len(set(h.lower() for h in query_hits)))
+
+    if _LONG_TOKEN_SEG_RE.search(path):
+        score += 4
+
+    # Signed click-tracking / wrapped links in login/verify emails (e.g. Mailgun/SendGrid)
+    if score == 0 and has_magic_context and len(path_and_query) >= 36:
+        score += 5
+
+    return score
+
+
+def pick_magic_link(
+    links: list[str],
+    subject: str = "",
+    text_body: str = "",
+) -> str | None:
+    """Return the highest-confidence magic/login/verification link, or None."""
+    cleaned = clean_link_list(links)
+    if not cleaned:
+        return None
+    has_ctx = bool(_MAGIC_CONTEXT_RE.search(f"{subject}\n{text_body[:1500]}"))
+    best_url: str | None = None
+    best_score = 4  # Require score >= 5
+    for url in cleaned:
+        score = _score_magic_link(url, has_ctx)
+        if score > best_score:
+            best_score = score
+            best_url = url
+    return best_url
+
+
+def extract_links(
+    text_body: str,
+    html_body: str,
+    subject: str = "",
+) -> list[str]:
+    """Extract unique, HTML-unescaped HTTP/HTTPS URLs with the primary magic link first."""
+    raw_urls: list[str] = []
     for source in (text_body, html_body):
         if not source:
             continue
-        for url in _URL_RE.findall(source):
-            cleaned = url.rstrip(".,;:!?")
-            if cleaned not in seen:
-                seen.add(cleaned)
-                links.append(cleaned)
-                if len(links) >= 20:
-                    return links
-    return links
+        raw_urls.extend(_URL_RE.findall(source))
+
+    cleaned = clean_link_list(raw_urls)[:20]
+    magic = pick_magic_link(cleaned, subject=subject, text_body=text_body)
+    if magic and magic in cleaned:
+        cleaned.remove(magic)
+        cleaned.insert(0, magic)
+    return cleaned
+
+
+def _resolve_inline_images(raw_html: str, cid_map: dict[str, str], extra_imgs: list[tuple[str, str]]) -> str:
+    """Replace cid:... references with safe inline data URIs and append standalone image attachments."""
+    result = raw_html
+    used_cids: set[str] = set()
+    for cid, data_uri in cid_map.items():
+        pattern = re.compile(rf"cid:{re.escape(cid)}", re.IGNORECASE)
+        if pattern.search(result):
+            result = pattern.sub(lambda _m, u=data_uri: u, result)
+            used_cids.add(cid)
+
+    unreferenced: list[tuple[str, str]] = [
+        (cid, uri) for cid, uri in cid_map.items() if cid not in used_cids
+    ] + extra_imgs
+    if unreferenced:
+        img_tags = "".join(
+            f'<div style="margin-top:12px"><img src="{uri}" alt="{html.escape(name, quote=True)}"></div>'
+            for name, uri in unreferenced
+        )
+        result = f"{result}\n{img_tags}" if result else img_tags
+    return result
 
 
 def parse_raw_email(
@@ -130,12 +318,14 @@ def parse_raw_email(
     envelope_to: str | None = None,
     envelope_from: str | None = None,
 ) -> ParsedEmail:
-    """Parse raw RFC822 email bytes into structured fields, sanitize HTML, and extract OTP."""
+    """Parse raw RFC822 email bytes into structured fields, sanitize HTML, and extract OTP/links."""
     msg: EmailMessage = email.message_from_bytes(raw_bytes, policy=policy.default)
 
+    # Prefer human-readable From header over VERP bounce envelope_from
     _, header_from = parseaddr(str(msg.get("From", "")))
-    sender = (envelope_from or header_from or "unknown").strip().lower()
+    sender = (header_from or envelope_from or "unknown").strip().lower()
 
+    # Prefer SMTP envelope_to over header To for accurate catch-all / BCC routing
     _, header_to = parseaddr(str(msg.get("To", "")))
     recipient = (envelope_to or header_to or "unknown").strip().lower()
     domain = recipient.split("@", 1)[1] if "@" in recipient else ""
@@ -149,6 +339,9 @@ def parse_raw_email(
 
     text_parts: list[str] = []
     html_parts: list[str] = []
+    cid_map: dict[str, str] = {}
+    extra_imgs: list[tuple[str, str]] = []
+    inline_bytes = 0
 
     if msg.is_multipart():
         part_count = 0
@@ -158,10 +351,24 @@ def parse_raw_email(
                 break
             if part.get_content_maintype() == "multipart":
                 continue
+            ctype = part.get_content_type().lower()
             disp = str(part.get("Content-Disposition", "")).lower()
+
+            if ctype in _ALLOWED_INLINE_IMG_TYPES:
+                raw_img = part.get_payload(decode=True) or b""
+                if raw_img and inline_bytes + len(raw_img) <= _MAX_INLINE_IMAGE_BYTES:
+                    inline_bytes += len(raw_img)
+                    data_uri = f"data:{ctype};base64,{base64.b64encode(raw_img).decode('ascii')}"
+                    cid = str(part.get("Content-ID", "")).strip().strip("<>")
+                    if cid:
+                        cid_map[cid] = data_uri
+                    else:
+                        fname = str(part.get_filename() or "image")
+                        extra_imgs.append((fname, data_uri))
+                continue
+
             if "attachment" in disp:
                 continue
-            ctype = part.get_content_type()
             try:
                 content = part.get_content()
             except Exception:
@@ -175,7 +382,7 @@ def parse_raw_email(
             elif ctype == "text/html":
                 html_parts.append(content)
     else:
-        ctype = msg.get_content_type()
+        ctype = msg.get_content_type().lower()
         try:
             content = msg.get_content()
         except Exception:
@@ -194,8 +401,9 @@ def parse_raw_email(
         text_body = _html_to_text(raw_html)
 
     otp_code = extract_otp(subject, text_body, raw_html)
-    links = extract_links(text_body, raw_html)
-    safe_html = _sanitize_html(raw_html) if raw_html else ""
+    links = extract_links(text_body, raw_html, subject=subject)
+    resolved_html = _resolve_inline_images(raw_html, cid_map, extra_imgs) if (raw_html or cid_map or extra_imgs) else ""
+    safe_html = _sanitize_html(resolved_html) if resolved_html else ""
 
     return ParsedEmail(
         message_id_hash=message_id_hash,

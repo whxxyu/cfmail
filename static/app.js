@@ -1,6 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const ICON_CHECK = '<svg class="icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>';
 const ICON_COPY = '<svg class="icon" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const ICON_EXT = '<svg class="icon" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+const ICON_SHIELD = '<svg class="icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
 
 let domainsList = [];
 let savedInboxes = [];
@@ -9,6 +11,7 @@ let retentionHours = 24;
 let currentMessages = [];
 let selectedId = null;
 let viewTab = "text";
+let showRemoteImagesForId = null;
 let addrModalFilter = "all";
 let evtSource = null;
 let fallbackTimer = null;
@@ -305,7 +308,9 @@ function renderMessageList() {
       <div class="msg-sub">${esc(m.subject || "(Tanpa Subjek)")}</div>
       <div class="msg-foot">
         <span class="msg-recip">${esc(m.recipient)}</span>
-        ${m.otp_code ? `<span class="otp-pill" onclick="event.stopPropagation();copyText('${esc(m.otp_code)}','OTP')">${esc(m.otp_code)}</span>` : ""}
+        ${m.otp_code
+          ? `<span class="otp-pill" onclick="event.stopPropagation();copyText('${esc(m.otp_code)}','OTP')">${esc(m.otp_code)}</span>`
+          : (m.magic_link ? `<span class="otp-pill magic-pill">LINK</span>` : "")}
       </div>
     </div>
   `).join("");
@@ -345,7 +350,65 @@ function renderEmptyDetail() {
   `;
 }
 
+function formatMagicPreview(url) {
+  try {
+    const u = new URL(url);
+    const path = (u.pathname || "").replace(/\/+$/, "");
+    const raw = u.host + (path && path !== "/" ? path : "");
+    return raw.length > 48 ? raw.slice(0, 45) + "..." : raw;
+  } catch {
+    return url.length > 48 ? url.slice(0, 45) + "..." : url;
+  }
+}
+
+function renderLinkifiedText(container, text) {
+  container.textContent = "";
+  const urlRe = /https?:\/\/[^\s<>"')\]]+/gi;
+  let last = 0;
+  let m;
+  while ((m = urlRe.exec(text)) !== null) {
+    if (m.index > last) {
+      container.appendChild(document.createTextNode(text.slice(last, m.index)));
+    }
+    let rawUrl = m[0];
+    let trail = "";
+    const trailMatch = rawUrl.match(/[.,;:!?]+$/);
+    if (trailMatch) {
+      trail = trailMatch[0];
+      rawUrl = rawUrl.slice(0, -trail.length);
+    }
+    const a = document.createElement("a");
+    a.className = "body-link";
+    a.href = rawUrl;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = rawUrl;
+    container.appendChild(a);
+    if (trail) container.appendChild(document.createTextNode(trail));
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) {
+    container.appendChild(document.createTextNode(text.slice(last)));
+  }
+}
+
+function buildHtmlSrcdoc(rawHtml, loadExternal) {
+  let bodyHtml = rawHtml || "";
+  if (loadExternal && bodyHtml.includes("data-cfmail-src=")) {
+    const doc = new DOMParser().parseFromString(bodyHtml, "text/html");
+    doc.querySelectorAll("img[data-cfmail-src]").forEach((img) => {
+      const realSrc = img.getAttribute("data-cfmail-src") || "";
+      if (/^https?:\/\//i.test(realSrc)) {
+        img.setAttribute("src", realSrc);
+      }
+    });
+    bodyHtml = doc.body.innerHTML;
+  }
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><base target="_blank"><style>body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;font-size:14px;line-height:1.58;color:#0f172a;background:#fff;word-wrap:break-word;}img{max-width:100%;height:auto;}a{color:#2563eb;}</style></head><body>${bodyHtml}</body></html>`;
+}
+
 window.selectMsg = async function(id) {
+  if (selectedId !== id) showRemoteImagesForId = null;
   selectedId = id;
   $("desk").classList.add("mobile-detail");
   const m = await api(`/api/messages/${id}`);
@@ -359,16 +422,33 @@ function renderDetail(m) {
   const otpStrip = m.otp_code ? `
     <div class="otp-strip">
       <div>
-        <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;color:var(--accent-fg);font-weight:700">Extracted OTP</div>
+        <div class="strip-label">Extracted OTP</div>
         <div class="otp-digits">${esc(m.otp_code)}</div>
       </div>
       <button class="os-btn pri" onclick="copyText('${esc(m.otp_code)}','OTP',this)">${ICON_COPY}<span>Copy OTP</span></button>
     </div>
   ` : "";
 
-  const linksBlock = (m.links && m.links.length) ? `
-    <div class="links-wrap">
-      ${m.links.map((l) => `<a class="link-chip" href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a>`).join("")}
+  const magicStrip = m.magic_link ? `
+    <div class="magic-strip">
+      <div class="magic-info">
+        <div class="strip-label">Magic Link Terdeteksi</div>
+        <div class="magic-url" title="${esc(m.magic_link)}">${esc(formatMagicPreview(m.magic_link))}</div>
+      </div>
+      <div class="magic-actions">
+        <a class="os-btn pri magic-open-btn" href="${esc(m.magic_link)}" target="_blank" rel="noopener noreferrer">${ICON_EXT}<span>Buka Link</span></a>
+        <button type="button" id="copyMagicBtn" class="os-btn">${ICON_COPY}<span>Copy</span></button>
+      </div>
+    </div>
+  ` : "";
+
+  const extraLinks = (m.links || []).filter((l) => l !== m.magic_link);
+  const linksBlock = extraLinks.length ? `
+    <div class="links-section">
+      <div class="links-title">${m.magic_link ? "Link lainnya" : "Tautan dalam email"}</div>
+      <div class="links-wrap">
+        ${extraLinks.map((l) => `<a class="link-chip" href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a>`).join("")}
+      </div>
     </div>
   ` : "";
 
@@ -402,16 +482,41 @@ function renderDetail(m) {
       </div>
     </div>
     ${otpStrip}
+    ${magicStrip}
     <div id="bodySlot"></div>
     ${linksBlock}
   `;
 
+  if (m.magic_link) {
+    const copyMagicBtn = $("copyMagicBtn");
+    if (copyMagicBtn) {
+      copyMagicBtn.addEventListener("click", () => copyText(m.magic_link, "Magic Link", copyMagicBtn));
+    }
+  }
+
   const slot = $("bodySlot");
   if (viewTab === "html" && m.html_body) {
+    const imgsLoaded = showRemoteImagesForId === m.id;
+    if (m.blocked_images > 0) {
+      const bar = document.createElement("div");
+      bar.className = "img-guard-bar";
+      bar.innerHTML = `
+        <div class="img-guard-text">
+          ${ICON_SHIELD}
+          <span>${imgsLoaded ? `${m.blocked_images} gambar eksternal ditampilkan (no-referrer)` : `Pixel Guard memblokir ${m.blocked_images} gambar eksternal`}</span>
+        </div>
+        <button type="button" class="os-btn img-guard-btn">${imgsLoaded ? "Sembunyikan" : "Tampilkan Gambar"}</button>
+      `;
+      bar.querySelector("button").addEventListener("click", () => {
+        showRemoteImagesForId = imgsLoaded ? null : m.id;
+        renderDetail(m);
+      });
+      slot.appendChild(bar);
+    }
     const iframe = document.createElement("iframe");
     iframe.className = "body-iframe";
-    iframe.setAttribute("sandbox", "");
-    iframe.srcdoc = m.html_body;
+    iframe.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
+    iframe.srcdoc = buildHtmlSrcdoc(m.html_body, imgsLoaded);
     slot.appendChild(iframe);
   } else if (viewTab === "meta") {
     const pre = document.createElement("pre");
@@ -423,6 +528,8 @@ function renderDetail(m) {
       domain: m.domain,
       subject: m.subject,
       otp_code: m.otp_code,
+      magic_link: m.magic_link,
+      blocked_images: m.blocked_images || 0,
       links: m.links,
       received_at: new Date(m.received_at * 1000).toISOString(),
       expires_at: new Date(m.expires_at * 1000).toISOString(),
@@ -431,7 +538,7 @@ function renderDetail(m) {
   } else {
     const pre = document.createElement("pre");
     pre.className = "body-pre";
-    pre.textContent = m.text_body || "(Isi email kosong)";
+    renderLinkifiedText(pre, m.text_body || "(Isi email kosong)");
     slot.appendChild(pre);
   }
 }
