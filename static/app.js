@@ -173,7 +173,7 @@ function renderRecentStrip() {
   const quick = savedInboxes.slice(0, 12);
   $("recentChips").innerHTML = quick.map((item) => `
     <span class="recent-chip ${item.email === active ? "active" : ""}" data-email="${esc(item.email)}">
-      ${item.pinned ? '<span style="color:#fbbf24">★</span>' : ""}
+      ${item.pinned ? '<span style="color:var(--star-fg)">★</span>' : ""}
       <span>${esc(item.email)}</span>
       ${item.msg_count > 0 ? `<span class="chip-cnt">${item.msg_count}</span>` : ""}
     </span>
@@ -285,7 +285,7 @@ function renderMessageList() {
   const mode = $("filterMode").value;
   const activeEmail = $("activeEmail").value.trim();
   if (mode === "current" && !activeEmail) {
-    list.innerHTML = `<div class="empty-state"><div>Domain <span class="mono" style="color:#7dd3fc">@${esc(selectedDomain)}</span> dipilih.</div><div style="font-size:12px">Klik <b>Generate</b> untuk membuat alamat baru, atau pilih dari <b>Alamat</b>.</div></div>`;
+    list.innerHTML = `<div class="empty-state"><div>Domain <span class="mono" style="color:var(--accent-fg)">@${esc(selectedDomain)}</span> dipilih.</div><div style="font-size:12px">Klik <b>Generate</b> untuk membuat alamat baru, atau pilih dari <b>Alamat</b>.</div></div>`;
     return;
   }
   if (!currentMessages.length) {
@@ -359,7 +359,7 @@ function renderDetail(m) {
   const otpStrip = m.otp_code ? `
     <div class="otp-strip">
       <div>
-        <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;color:#7dd3fc">Extracted OTP</div>
+        <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;color:var(--accent-fg);font-weight:700">Extracted OTP</div>
         <div class="otp-digits">${esc(m.otp_code)}</div>
       </div>
       <button class="os-btn pri" onclick="copyText('${esc(m.otp_code)}','OTP',this)">${ICON_COPY}<span>Copy OTP</span></button>
@@ -575,8 +575,8 @@ async function openDomainsModal() {
   const rows = (items || []).map((d) => `
     <div class="dom-row">
       <div>
-        <div class="mono" style="font-weight:700;color:#e0f2fe">${esc(d.domain)}</div>
-        <div style="font-size:11px;color:#6ee7b7">${d.zone_id ? `Active Routing • CF (${esc(d.zone_id.slice(0, 8))})` : "Active Routing"}</div>
+        <div class="mono" style="font-weight:700;color:var(--text)">${esc(d.domain)}</div>
+        <div style="font-size:11px;color:var(--ok-fg)">${d.zone_id ? `Active Routing • CF (${esc(d.zone_id.slice(0, 8))})` : "Active Routing"}</div>
       </div>
       <button class="os-btn danger" style="padding:5px 10px;font-size:12px" onclick="deleteDomainUI('${esc(d.domain)}', this)">Hapus</button>
     </div>
@@ -659,7 +659,7 @@ async function openRetentionModal() {
   let picked = retentionHours;
 
   openModal("Retention.app — Masa Aktif Alamat", `
-    <div style="font-size:12.5px;color:var(--text-sec)">Atur masa aktif default untuk alamat <b>baru</b> yang di-generate. Alamat lama tetap mengikuti masa aktifnya masing-masing (Pin <b style="color:#fcd34d">★</b> permanen):</div>
+    <div style="font-size:12.5px;color:var(--text-sec)">Atur masa aktif default untuk alamat <b>baru</b> yang di-generate. Alamat lama tetap mengikuti masa aktifnya masing-masing (Pin <b style="color:var(--star-fg)">★</b> permanen):</div>
     <div id="retOptions" class="ret-options">
       ${RETENTION_PRESETS.map((p) => `
         <button type="button" class="ret-opt ${p.hours === picked ? "active" : ""}" data-hours="${p.hours}">
@@ -728,6 +728,29 @@ async function openStatsModal() {
     </div>
   `);
 }
+
+function applyTheme(theme) {
+  const t = theme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", t);
+  localStorage.setItem("cfmail_theme", t);
+  const meta = $("metaThemeColor");
+  if (meta) meta.setAttribute("content", t === "light" ? "#eef3fb" : "#050814");
+  const sun = $("themeIconSun");
+  const moon = $("themeIconMoon");
+  if (sun && moon) {
+    sun.classList.toggle("hidden", t !== "dark");
+    moon.classList.toggle("hidden", t === "dark");
+  }
+}
+
+$("themeToggleBtn").addEventListener("click", () => {
+  const cur = document.documentElement.getAttribute("data-theme") || "dark";
+  const next = cur === "dark" ? "light" : "dark";
+  applyTheme(next);
+  showToast(next === "light" ? "Liquid Pearl Light" : "Liquid Obsidian Dark");
+});
+
+applyTheme(localStorage.getItem("cfmail_theme") || "dark");
 
 /* ---------- EVENT BINDINGS ---------- */
 
