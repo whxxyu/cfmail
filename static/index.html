@@ -15,7 +15,7 @@
       if (m) m.setAttribute("content", t === "light" ? "#f4f6fa" : "#000000");
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=oled6" />
+  <link rel="stylesheet" href="/static/app.css?v=oled7" />
 </head>
 <body>
   <div class="os-bg" aria-hidden="true">
@@ -126,6 +126,7 @@
           </div>
           <div id="recentRow" class="recent-row hidden">
             <button id="openAddressesBtn" type="button" class="all-addr-btn">
+              <span id="addrUnreadDot" class="addr-unread-dot hidden" aria-hidden="true"></span>
               <span>Alamat (<span id="addrCount">0</span>)</span>
               <svg class="icon" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
             </button>
@@ -147,8 +148,9 @@
             <input id="searchInput" type="search" placeholder="Cari email / OTP..." />
           </div>
           <select id="filterMode" class="os-select filter-select" aria-label="Filter inbox">
+            <option value="all">Terbaru</option>
+            <option value="unread">Belum Dibaca</option>
             <option value="current">Email Ini</option>
-            <option value="all">Semua Domain</option>
           </select>
         </div>
         <div id="msgList" class="msg-list"></div>
@@ -180,6 +182,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=oled6"></script>
+  <script src="/static/app.js?v=oled7"></script>
 </body>
 </html>

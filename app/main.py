@@ -97,6 +97,7 @@ def _notify_new_message(saved: dict[str, Any]) -> None:
         "sender": saved["sender"],
         "subject": saved["subject"],
         "otp_code": saved["otp_code"],
+        "magic_link": saved.get("magic_link"),
         "received_at": saved["received_at"],
     }
     for queue in list(_SSE_SUBSCRIBERS):
@@ -567,10 +568,17 @@ def get_messages(
     to: str | None = Query(default=None),
     domain: str | None = Query(default=None),
     q: str | None = Query(default=None),
+    unread: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=200),
 ) -> dict[str, Any]:
     items = list_messages(
-        settings.db_path, settings.encryption_key, recipient=to, domain=domain, query=q, limit=limit
+        settings.db_path,
+        settings.encryption_key,
+        recipient=to,
+        domain=domain,
+        query=q,
+        unread_only=unread,
+        limit=limit,
     )
     return {"messages": items, "count": len(items)}
 

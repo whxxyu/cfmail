@@ -12,12 +12,14 @@ from app.db import (
     delete_domain,
     delete_inbox,
     get_inbox_message_expiry,
+    get_message,
     get_retention_hours,
     init_db,
     insert_message,
     is_inbox_active,
     list_domains,
     list_inboxes,
+    list_messages,
     set_inbox_pinned,
     set_retention_hours,
     upsert_inbox,
@@ -238,6 +240,24 @@ class TestCFMail(unittest.TestCase):
             msg_exp = get_inbox_message_expiry(db_path, "long@mail.example.com", fallback_hours=24)
             self.assertEqual(msg_exp, month_addr["expires_at"])
             self.assertGreater(month_addr["expires_at"] - day_addr["expires_at"], 25 * 86400)
+
+    def test_unread_messages_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "test.db")
+            init_db(db_path, ("mail.example.com",), default_retention_hours=24)
+            p1 = parse_raw_email(
+                b"From: a@example.com\r\nTo: one@mail.example.com\r\nSubject: First\r\nMessage-ID: <u1@ex>\r\n\r\nCode 111222"
+            )
+            p2 = parse_raw_email(
+                b"From: b@example.com\r\nTo: two@mail.example.com\r\nSubject: Second\r\nMessage-ID: <u2@ex>\r\n\r\nCode 333444"
+            )
+            m1, _ = insert_message(db_path, p1, 24, b"")
+            insert_message(db_path, p2, 24, b"")
+            self.assertEqual(len(list_messages(db_path, b"", unread_only=True)), 2)
+            get_message(db_path, m1["id"], b"", mark_read=True)
+            unread = list_messages(db_path, b"", unread_only=True)
+            self.assertEqual(len(unread), 1)
+            self.assertEqual(unread[0]["recipient"], "two@mail.example.com")
 
 
 if __name__ == "__main__":

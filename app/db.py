@@ -239,6 +239,7 @@ def list_messages(
     recipient: str | None = None,
     domain: str | None = None,
     query: str | None = None,
+    unread_only: bool = False,
     limit: int = 50,
 ) -> list[dict[str, Any]]:
     now = int(time.time())
@@ -251,6 +252,8 @@ def list_messages(
     if domain:
         clauses.append("domain = ?")
         params.append(domain.strip().lower())
+    if unread_only:
+        clauses.append("is_read = 0")
 
     where_sql = " AND ".join(clauses)
     fetch_limit = 200 if query else max(1, min(limit, 200))

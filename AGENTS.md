@@ -59,7 +59,7 @@ curl -s "http://127.0.0.1:8095/api/otp?to=agent-signup@mail.example.com&wait=45"
 #### D. Receive a Magic Link / Non-OTP Email
 `/api/otp` only matches emails that contain an extracted `otp_code`. For **Magic Links, verification buttons, or general emails**, poll `GET /api/messages` and read `magic_link` (already cleaned, HTML-unescaped, and filtered from homepage/unsubscribe/DTD/asset URLs):
 ```bash
-# Poll message list (summary already includes magic_link and otp_code)
+# Poll message list (summary already includes magic_link and otp_code; pass &unread=true for unread only)
 curl -s "http://127.0.0.1:8095/api/messages?to=agent-signup@mail.example.com&limit=5" \
   -H "Authorization: Bearer $CFMAIL_API_TOKEN"
 

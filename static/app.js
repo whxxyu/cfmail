@@ -23,11 +23,33 @@ function esc(s) {
   }[c]));
 }
 
-function showToast(msg) {
+function showToast(msg, action = null) {
   const t = $("toast");
+  clearTimeout(t._tid);
+  t.textContent = "";
+  t.classList.remove("toast-action");
+  if (action && typeof action.onClick === "function") {
+    t.classList.add("toast-action");
+    const span = document.createElement("span");
+    span.className = "toast-msg";
+    span.textContent = msg;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "toast-btn";
+    btn.textContent = action.label || "Buka";
+    btn.addEventListener("click", () => {
+      clearTimeout(t._tid);
+      t.classList.add("hidden");
+      action.onClick();
+    });
+    t.appendChild(span);
+    t.appendChild(btn);
+    t.classList.remove("hidden");
+    t._tid = setTimeout(() => t.classList.add("hidden"), action.duration || 6500);
+    return;
+  }
   t.textContent = msg;
   t.classList.remove("hidden");
-  clearTimeout(t._tid);
   t._tid = setTimeout(() => t.classList.add("hidden"), 2000);
 }
 
@@ -165,9 +187,21 @@ window.pickDomain = async function(d) {
   await loadMessages();
 };
 
+function syncUnreadIndicators() {
+  const totalUnread = savedInboxes.reduce((sum, x) => sum + (x.unread_count || 0), 0);
+  const dot = $("addrUnreadDot");
+  if (dot) dot.classList.toggle("hidden", totalUnread <= 0);
+  const unreadOpt = $("filterMode")?.querySelector('option[value="unread"]');
+  if (unreadOpt) {
+    unreadOpt.textContent = totalUnread > 0 ? `Belum Dibaca (${totalUnread})` : "Belum Dibaca";
+  }
+  document.title = totalUnread > 0 ? `(${totalUnread}) CFMail.app` : "CFMail.app — OTP Workspace";
+}
+
 function renderRecentStrip() {
   const active = $("activeEmail").value.trim();
   $("addrCount").textContent = savedInboxes.length;
+  syncUnreadIndicators();
   if (!savedInboxes.length) {
     $("recentRow").classList.add("hidden");
     return;
@@ -175,7 +209,8 @@ function renderRecentStrip() {
   $("recentRow").classList.remove("hidden");
   const quick = savedInboxes.slice(0, 12);
   $("recentChips").innerHTML = quick.map((item) => `
-    <span class="recent-chip ${item.email === active ? "active" : ""}" data-email="${esc(item.email)}">
+    <span class="recent-chip ${item.email === active ? "active" : ""} ${item.unread_count > 0 ? "has-unread" : ""}" data-email="${esc(item.email)}">
+      ${item.unread_count > 0 ? '<span class="chip-unread-dot" title="Belum dibaca"></span>' : ""}
       ${item.pinned ? '<span style="color:var(--star-fg)">★</span>' : ""}
       <span>${esc(item.email)}</span>
       ${item.msg_count > 0 ? `<span class="chip-cnt">${item.msg_count}</span>` : ""}
@@ -223,7 +258,17 @@ function connectSSE() {
   });
   evtSource.addEventListener("message", async (e) => {
     const data = JSON.parse(e.data);
-    showToast(data.otp_code ? `OTP Baru: ${data.otp_code}` : `Email baru: ${data.recipient}`);
+    const label = data.otp_code
+      ? `OTP ${data.otp_code} • ${data.recipient}`
+      : (data.magic_link ? `Magic Link • ${data.recipient}` : `Email baru • ${data.recipient}`);
+    showToast(label, {
+      label: "Buka →",
+      duration: 6500,
+      onClick: async () => {
+        if (data.recipient) await switchEmail(data.recipient);
+        if (data.id) await selectMsg(data.id);
+      },
+    });
     await Promise.all([loadMessages(), refreshInboxes()]);
   });
   evtSource.onerror = async () => {
@@ -236,6 +281,10 @@ function connectSSE() {
 async function initApp() {
   $("loginView").classList.add("hidden");
   $("appView").classList.remove("hidden");
+  const savedFilter = localStorage.getItem("cfmail_filter_mode") || "all";
+  if (["all", "unread", "current"].includes(savedFilter)) {
+    $("filterMode").value = savedFilter;
+  }
   await Promise.all([refreshDomains(), refreshInboxes(), refreshSettings()]);
 
   const saved = (localStorage.getItem("cfmail_active_email") || localStorage.getItem("cfmail_active_email"));
@@ -280,8 +329,6 @@ async function generateEmail() {
 }
 
 function renderMessageList() {
-  const unread = currentMessages.filter((m) => !m.is_read).length;
-  document.title = unread > 0 ? `(${unread}) CFMail.app` : "CFMail.app — OTP Workspace";
   $("msgCount").textContent = currentMessages.length;
 
   const list = $("msgList");
@@ -292,7 +339,11 @@ function renderMessageList() {
     return;
   }
   if (!currentMessages.length) {
-    list.innerHTML = `<div class="empty-state"><div>Belum ada email masuk.</div><div style="font-size:12px">Kirim OTP ke alamat di Cloudflare Mail.app, email muncul otomatis real-time.</div></div>`;
+    if (mode === "unread") {
+      list.innerHTML = `<div class="empty-state"><div>Semua email sudah dibaca.</div><div style="font-size:12px">Email baru yang masuk akan muncul otomatis di sini secara real-time.</div></div>`;
+      return;
+    }
+    list.innerHTML = `<div class="empty-state"><div>Belum ada email masuk.</div><div style="font-size:12px">Kirim OTP atau link ke alamat di Cloudflare Mail.app, email muncul otomatis real-time.</div></div>`;
     return;
   }
 
@@ -328,6 +379,8 @@ async function loadMessages() {
       return;
     }
     params.set("to", email);
+  } else if (mode === "unread") {
+    params.set("unread", "true");
   }
   if (q) params.set("q", q);
 
@@ -419,7 +472,7 @@ window.selectMsg = async function(id) {
   $("desk").classList.add("mobile-detail");
   const m = await api(`/api/messages/${id}`);
   renderDetail(m);
-  loadMessages();
+  await Promise.all([loadMessages(), refreshInboxes()]);
 };
 
 function renderDetail(m) {
@@ -584,6 +637,7 @@ function closeModal() {
 
 async function openAddressesModal() {
   await refreshInboxes();
+  const unreadAddrs = savedInboxes.filter((x) => x.unread_count > 0).length;
   openModal(`Addresses.app (${savedInboxes.length})`, `
     <div class="search-wrap" style="padding:2px 10px">
       <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -591,6 +645,7 @@ async function openAddressesModal() {
     </div>
     <div class="addr-filter-row">
       <button type="button" class="addr-fbtn ${addrModalFilter === "all" ? "active" : ""}" data-af="all">Semua (${savedInboxes.length})</button>
+      <button type="button" class="addr-fbtn ${addrModalFilter === "unread" ? "active" : ""}" data-af="unread">Belum Dibaca${unreadAddrs > 0 ? ` (${unreadAddrs})` : ""}</button>
       <button type="button" class="addr-fbtn ${addrModalFilter === "pinned" ? "active" : ""}" data-af="pinned">Pinned ★</button>
       <button type="button" class="addr-fbtn ${addrModalFilter === "has_mail" ? "active" : ""}" data-af="has_mail">Ada Email</button>
     </div>
@@ -601,6 +656,7 @@ async function openAddressesModal() {
     const q = ($("addrSearchInput")?.value || "").trim().toLowerCase();
     const active = $("activeEmail").value.trim();
     const filtered = savedInboxes.filter((item) => {
+      if (addrModalFilter === "unread" && item.unread_count <= 0) return false;
       if (addrModalFilter === "pinned" && !item.pinned) return false;
       if (addrModalFilter === "has_mail" && item.msg_count <= 0) return false;
       if (q && !item.email.toLowerCase().includes(q)) return false;
@@ -908,7 +964,10 @@ $("loginForm").addEventListener("submit", async (e) => {
 $("genBtn").addEventListener("click", generateEmail);
 $("copyEmailBtn").addEventListener("click", () => copyText($("activeEmail").value, "Email", $("copyEmailBtn")));
 $("refreshBtn").addEventListener("click", () => { loadMessages(); showToast("Diperbarui"); });
-$("filterMode").addEventListener("change", loadMessages);
+$("filterMode").addEventListener("change", () => {
+  localStorage.setItem("cfmail_filter_mode", $("filterMode").value);
+  loadMessages();
+});
 $("searchInput").addEventListener("input", () => {
   clearTimeout($("searchInput")._t);
   $("searchInput")._t = setTimeout(loadMessages, 200);
