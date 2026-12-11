@@ -137,7 +137,7 @@ Do **NOT** violate these when modifying the codebase:
 
 ## 5. Frontend, UX & CDN Cache Rules
 
-- **Cloudflare CDN Cache-Busting (Critical)**: Cloudflare caches `/static/app.css` and `/static/app.js` at the edge. **Every change to `static/app.css` or `static/app.js` MUST bump the `?v=...` query string in `static/index.html`** (e.g. `?v=oled6` → `?v=oled7`).
+- **Cloudflare CDN Cache-Busting (Critical)**: Cloudflare caches `/static/app.css` and `/static/app.js` at the edge for hours. **ALWAYS write `static/app.css` and `static/app.js` FIRST, and bump the `?v=...` query string in `static/index.html` LAST** (never bump `index.html` before the updated JS/CSS is saved, or a concurrent request will poison the CDN edge cache for that version string).
 - **UI/UX Guarantees**:
   - Keep branding strictly `CFMail.app` (menubar) and `Cloudflare Mail.app` (forge window).
   - Do **not** add a top "Latest OTP" banner or duplicate `+ Domain` button inside `Cloudflare Mail.app` (window titles must stay symmetrical and centered).
