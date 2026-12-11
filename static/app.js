@@ -162,18 +162,18 @@ function showLogin() {
 }
 
 function renderDomainControls() {
-  $("domainPills").innerHTML = domainsList.map((d) =>
-    `<button type="button" class="dom-pill ${d === selectedDomain ? "active" : ""}" onclick="pickDomain('${esc(d)}')">${esc(d)}</button>`
-  ).join("");
-  $("domainSelect").innerHTML = domainsList.map((d) =>
-    `<option value="${esc(d)}" ${d === selectedDomain ? "selected" : ""}>${esc(d)}</option>`
-  ).join("");
+  const lbl = $("domainPickerLabel");
+  if (lbl) lbl.textContent = selectedDomain ? `@${selectedDomain}` : "Pilih domain";
 }
 
 function syncActiveAddressUI(email) {
   const clean = (email || "").trim();
   $("activeEmail").value = clean;
-  $("activeEmail").placeholder = selectedDomain ? `Klik Generate untuk @${selectedDomain}` : "Pilih atau generate alamat";
+  const txt = $("activeEmailText");
+  if (txt) {
+    txt.textContent = clean || (selectedDomain ? `Klik Generate untuk @${selectedDomain}` : "Pilih atau generate alamat");
+    txt.classList.toggle("is-empty", !clean);
+  }
   $("copyEmailBtn").disabled = !clean;
 }
 
@@ -323,21 +323,24 @@ function renderRecentStrip() {
   const active = $("activeEmail").value.trim();
   $("addrCount").textContent = savedInboxes.length;
   syncUnreadIndicators();
-  if (!savedInboxes.length) {
-    $("recentRow").classList.add("hidden");
+  const pinned = savedInboxes.filter((item) => item.pinned);
+  const row = $("pinnedRow");
+  const chips = $("pinnedChips");
+  if (!row || !chips) return;
+  if (!pinned.length) {
+    row.classList.add("hidden");
+    chips.innerHTML = "";
     return;
   }
-  $("recentRow").classList.remove("hidden");
-  const quick = savedInboxes.slice(0, 12);
-  $("recentChips").innerHTML = quick.map((item) => `
+  row.classList.remove("hidden");
+  chips.innerHTML = pinned.map((item) => `
     <span class="recent-chip ${item.email === active ? "active" : ""} ${item.unread_count > 0 ? "has-unread" : ""}" data-email="${esc(item.email)}">
       ${item.unread_count > 0 ? '<span class="chip-unread-dot" title="Belum dibaca"></span>' : ""}
-      ${item.pinned ? '<span style="color:var(--star-fg)">★</span>' : ""}
       <span>${esc(item.email)}</span>
       ${item.msg_count > 0 ? `<span class="chip-cnt">${item.msg_count}</span>` : ""}
     </span>
   `).join("");
-  $("recentChips").querySelectorAll(".recent-chip").forEach((el) => {
+  chips.querySelectorAll(".recent-chip").forEach((el) => {
     el.addEventListener("click", () => switchEmail(el.dataset.email));
   });
 }
@@ -789,9 +792,55 @@ function closeModal() {
   $("modalOverlay").classList.add("hidden");
 }
 
+function openDomainPickerModal() {
+  openModal(`SelectDomain.app (${domainsList.length})`, `
+    <div class="search-wrap" style="padding:2px 10px">
+      <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="domPickSearch" type="search" placeholder="Cari domain..." />
+    </div>
+    <div id="domPickList" class="addr-list"></div>
+    <button type="button" id="domPickManageBtn" class="os-btn full">+ Kelola / Tambah Domain</button>
+  `);
+
+  const counts = {};
+  savedInboxes.forEach((x) => { counts[x.domain] = (counts[x.domain] || 0) + 1; });
+
+  const renderRows = () => {
+    const q = ($("domPickSearch")?.value || "").trim().toLowerCase();
+    const list = domainsList.filter((d) => !q || d.toLowerCase().includes(q));
+    const box = $("domPickList");
+    if (!list.length) {
+      box.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:20px 10px;font-size:12.5px">Domain tidak ditemukan.</div>`;
+      return;
+    }
+    box.innerHTML = list.map((d) => `
+      <div class="addr-item ${d === selectedDomain ? "active" : ""}" data-dom="${esc(d)}">
+        <div class="addr-main">
+          <div class="addr-email">@${esc(d)}</div>
+          <div class="addr-sub">${counts[d] ? `${counts[d]} alamat aktif` : "Siap dipakai"}</div>
+        </div>
+        ${d === selectedDomain ? '<span class="dom-pick-check">✓ Aktif</span>' : ""}
+      </div>
+    `).join("");
+    box.querySelectorAll(".addr-item").forEach((row) => {
+      row.addEventListener("click", async () => {
+        const d = row.dataset.dom;
+        closeModal();
+        await pickDomain(d);
+      });
+    });
+  };
+
+  renderRows();
+  $("domPickSearch")?.addEventListener("input", renderRows);
+  $("domPickManageBtn")?.addEventListener("click", openDomainsModal);
+  if (domainsList.length > 5) $("domPickSearch")?.focus();
+}
+
 async function openAddressesModal() {
   await refreshInboxes();
   const unreadAddrs = savedInboxes.filter((x) => x.unread_count > 0).length;
+  const pinnedAddrs = savedInboxes.filter((x) => x.pinned).length;
   openModal(`Addresses.app (${savedInboxes.length})`, `
     <div class="search-wrap" style="padding:2px 10px">
       <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -800,10 +849,11 @@ async function openAddressesModal() {
     <div class="addr-filter-row">
       <button type="button" class="addr-fbtn ${addrModalFilter === "all" ? "active" : ""}" data-af="all">Semua (${savedInboxes.length})</button>
       <button type="button" class="addr-fbtn ${addrModalFilter === "unread" ? "active" : ""}" data-af="unread">Belum Dibaca${unreadAddrs > 0 ? ` (${unreadAddrs})` : ""}</button>
-      <button type="button" class="addr-fbtn ${addrModalFilter === "pinned" ? "active" : ""}" data-af="pinned">Pinned ★</button>
+      <button type="button" class="addr-fbtn ${addrModalFilter === "pinned" ? "active" : ""}" data-af="pinned">Pinned ★${pinnedAddrs > 0 ? ` (${pinnedAddrs})` : ""}</button>
       <button type="button" class="addr-fbtn ${addrModalFilter === "has_mail" ? "active" : ""}" data-af="has_mail">Ada Email</button>
     </div>
     <div id="addrModalList" class="addr-list"></div>
+    ${pinnedAddrs === 0 ? `<div style="font-size:11.5px;color:var(--text-muted);text-align:center">Tip: Klik ★ untuk menyematkan alamat favorit di layar utama.</div>` : ""}
   `);
 
   const renderModalRows = () => {
@@ -1077,13 +1127,10 @@ applyTheme(localStorage.getItem("cfmail_theme") || "dark");
 
 /* ---------- EVENT BINDINGS ---------- */
 
-$("domainSelect").addEventListener("change", (e) => {
-  pickDomain(e.target.value);
-});
+$("domainPickerBtn").addEventListener("click", openDomainPickerModal);
 $("mobileBackBtn").addEventListener("click", () => $("desk").classList.remove("mobile-detail"));
 $("openDomainsBtn").addEventListener("click", openDomainsModal);
 $("openAddressesBtn").addEventListener("click", openAddressesModal);
-$("activeEmail").addEventListener("click", openAddressesModal);
 $("openRetentionBtn").addEventListener("click", openRetentionModal);
 $("openApiBtn").addEventListener("click", openApiModal);
 $("openStatsBtn").addEventListener("click", openStatsModal);
