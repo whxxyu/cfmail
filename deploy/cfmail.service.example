@@ -1,0 +1,15 @@
+[Unit]
+Description=CFMail Private OTP Mail Service
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/opt/cfmail
+ExecStart=/opt/cfmail/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8095
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

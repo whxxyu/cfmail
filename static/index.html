@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1026" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>CFMail.app — Private OTP Workspace</title>
+  <link rel="stylesheet" href="/static/app.css?v=cf15" />
+</head>
+<body>
+  <div class="os-bg" aria-hidden="true"></div>
+
+  <!-- Login Window -->
+  <div id="loginView" class="login-wrap hidden">
+    <div class="os-win login-win">
+      <div class="os-whead">
+        <span class="tl"><i class="tl-r"></i><i class="tl-y"></i><i class="tl-g"></i></span>
+        <span class="os-wtitle">AuthGate.app — CFMail.app</span>
+        <span class="os-wspacer"></span>
+      </div>
+      <div class="login-body">
+        <div class="login-brand">
+          <div class="emblem">
+            <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+          </div>
+          <div>
+            <h1>CFMail.app</h1>
+            <p>Encrypted Multi-Domain OTP Workspace</p>
+          </div>
+        </div>
+        <form id="loginForm" class="login-form">
+          <div class="pass-wrap">
+            <input id="tokenInput" type="password" placeholder="API Token" autocomplete="current-password" required autofocus />
+            <button type="button" id="toggleTokenBtn" class="os-btn ghost icon-only" title="Tampilkan token" aria-label="Tampilkan token">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+          <button type="submit" class="os-btn pri full">Unlock Workspace</button>
+        </form>
+        <div id="loginErr" class="err-msg"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main OS Desktop -->
+  <div id="appView" class="os-shell hidden">
+    <!-- Top macOS-style Glass Menu Bar -->
+    <header class="os-menubar">
+      <div class="menu-primary">
+        <div class="menu-brand-group">
+          <span class="menu-brand">
+            <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+            <strong>CFMail.app</strong>
+          </span>
+          <span id="livePill" class="live-chip warn"><span class="live-dot"></span><span id="sseLabel">Connecting</span></span>
+        </div>
+
+        <nav class="menu-nav" aria-label="Workspace tools">
+          <button id="openDomainsBtn" class="menu-item">Domains</button>
+          <button id="openApiBtn" class="menu-item">API</button>
+          <button id="openStatsBtn" class="menu-item">Monitor</button>
+        </nav>
+
+        <div class="menu-actions">
+          <button id="refreshBtn" class="menu-item icon-btn" title="Refresh (r)" aria-label="Refresh">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+          </button>
+          <button id="openRetentionBtn" type="button" class="retention-chip" title="Atur masa simpan email">
+            <svg class="icon" style="width:12px;height:12px" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span id="retFullLabel" class="ret-full">Auto-hapus 1 Hari</span>
+            <span id="retShortLabel" class="ret-short">1 Hari</span>
+          </button>
+          <button id="logoutBtn" class="menu-item icon-btn" title="Logout" aria-label="Logout">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span class="hide-xs">Logout</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Multi-Window Workspace -->
+    <main id="desk" class="os-desk">
+      <!-- Window 1: Cloudflare Mail.app -->
+      <section class="os-win win-forge">
+        <div class="os-whead">
+          <span class="tl"><i class="tl-r"></i><i class="tl-y"></i><i class="tl-g"></i></span>
+          <span class="os-wtitle">Cloudflare Mail.app</span>
+          <button id="addDomainQuickBtn" class="whead-action">+ Domain</button>
+        </div>
+        <div class="forge-body">
+          <div class="forge-row">
+            <div class="active-addr-wrap">
+              <input id="activeEmail" class="active-addr" type="text" readonly aria-label="Active email address" title="Klik untuk ganti alamat" />
+              <button id="copyEmailBtn" class="os-btn copy-addr-btn">
+                <svg class="icon" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span>Copy</span>
+              </button>
+            </div>
+            <div class="forge-controls">
+              <input id="prefixInput" class="os-input prefix-input" type="text" placeholder="prefix (opsional)" autocapitalize="off" autocorrect="off" spellcheck="false" />
+              <div id="domainPills" class="domain-pills"></div>
+              <select id="domainSelect" class="os-select mobile-only" aria-label="Pilih domain"></select>
+              <button id="genBtn" class="os-btn pri gen-btn">
+                <svg class="icon" viewBox="0 0 24 24"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+                <span>Generate</span>
+              </button>
+            </div>
+          </div>
+          <div id="recentRow" class="recent-row hidden">
+            <button id="openAddressesBtn" type="button" class="all-addr-btn">
+              <span>Alamat (<span id="addrCount">0</span>)</span>
+              <svg class="icon" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="recentChips" class="recent-chips"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Window 2: Inbox.app -->
+      <section id="inboxWin" class="os-win win-inbox">
+        <div class="os-whead">
+          <span class="tl"><i class="tl-r"></i><i class="tl-y"></i><i class="tl-g"></i></span>
+          <span class="os-wtitle">Inbox.app (<span id="msgCount">0</span>)</span>
+          <span class="os-wspacer"></span>
+        </div>
+        <div class="inbox-toolbar">
+          <div class="search-wrap">
+            <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="searchInput" type="search" placeholder="Cari email / OTP..." />
+          </div>
+          <select id="filterMode" class="os-select filter-select" aria-label="Filter inbox">
+            <option value="current">Email Ini</option>
+            <option value="all">Semua Domain</option>
+          </select>
+        </div>
+        <div id="msgList" class="msg-list"></div>
+      </section>
+
+      <!-- Window 3: MailViewer.app -->
+      <section id="viewerWin" class="os-win win-viewer">
+        <div class="os-whead">
+          <span class="tl"><i class="tl-r"></i><i class="tl-y"></i><i class="tl-g"></i></span>
+          <span id="viewerTitle" class="os-wtitle">MailViewer.app</span>
+          <button id="mobileBackBtn" class="whead-action mobile-only">← Inbox</button>
+          <span class="os-wspacer desktop-only"></span>
+        </div>
+        <div id="detailPane" class="viewer-body"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal Overlay (Domains / API / Monitor) -->
+  <div id="modalOverlay" class="modal-overlay hidden">
+    <div id="modalWin" class="os-win modal-win">
+      <div class="os-whead">
+        <span class="tl"><i class="tl-r" id="modalCloseDot"></i><i class="tl-y"></i><i class="tl-g"></i></span>
+        <span id="modalTitle" class="os-wtitle">App</span>
+        <button id="modalCloseBtn" class="whead-action" aria-label="Tutup">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js?v=cf15"></script>
+</body>
+</html>

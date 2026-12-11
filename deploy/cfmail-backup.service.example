@@ -1,0 +1,6 @@
+[Unit]
+Description=CFMail SQLite Hot Backup
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'mkdir -p /var/backups/cfmail && sqlite3 /opt/cfmail/cfmail.db ".backup /var/backups/cfmail/cfmail-$(date +%%Y%%m%%d-%%H%%M%%S).db" && find /var/backups/cfmail -name "cfmail-*.db" -mtime +7 -delete'

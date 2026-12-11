@@ -1,0 +1,801 @@
+const $ = (id) => document.getElementById(id);
+const ICON_CHECK = '<svg class="icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>';
+const ICON_COPY = '<svg class="icon" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+
+let domainsList = [];
+let savedInboxes = [];
+let selectedDomain = "";
+let retentionHours = 24;
+let currentMessages = [];
+let selectedId = null;
+let viewTab = "text";
+let addrModalFilter = "all";
+let evtSource = null;
+let fallbackTimer = null;
+let timeTick = null;
+
+function esc(s) {
+  return String(s || "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
+function showToast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(t._tid);
+  t._tid = setTimeout(() => t.classList.add("hidden"), 2000);
+}
+
+function armOrConfirm(btn, label, onConfirm) {
+  if (btn.dataset.armed === "1") {
+    clearTimeout(btn._armTid);
+    delete btn.dataset.armed;
+    onConfirm();
+    return;
+  }
+  btn.dataset.armed = "1";
+  const prevHtml = btn.innerHTML;
+  btn.classList.add("confirm-armed");
+  btn.textContent = label || "Hapus?";
+  showToast("Tap sekali lagi untuk konfirmasi hapus");
+  btn._armTid = setTimeout(() => {
+    delete btn.dataset.armed;
+    btn.classList.remove("confirm-armed");
+    btn.innerHTML = prevHtml;
+  }, 3500);
+}
+
+async function copyText(text, label, btnEl) {
+  await navigator.clipboard.writeText(text);
+  showToast(`${label || "Teks"} disalin`);
+  if (btnEl) {
+    const prev = btnEl.innerHTML;
+    btnEl.classList.add("success");
+    btnEl.innerHTML = `${ICON_CHECK}<span>Copied</span>`;
+    setTimeout(() => {
+      btnEl.classList.remove("success");
+      btnEl.innerHTML = prev;
+    }, 1400);
+  }
+}
+
+function relTime(ts) {
+  const diff = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+  if (diff < 10) return "Just now";
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  return `${Math.floor(diff / 3600)}h ago`;
+}
+
+const RETENTION_PRESETS = [
+  { hours: 24, label: "1 Hari", short: "1 Hari", tag: "24 jam", desc: "Cocok untuk OTP sekali pakai" },
+  { hours: 168, label: "1 Minggu", short: "7 Hari", tag: "7 hari", desc: "Cocok untuk akun trial & verifikasi susulan" },
+  { hours: 720, label: "1 Bulan", short: "30 Hari", tag: "30 hari", desc: "Simpan riwayat OTP & email lebih lama" },
+];
+
+function getRetentionMeta(hours) {
+  return RETENTION_PRESETS.find((p) => p.hours === hours) || RETENTION_PRESETS[0];
+}
+
+function renderRetentionBadge() {
+  const meta = getRetentionMeta(retentionHours);
+  if ($("retFullLabel")) $("retFullLabel").textContent = `Auto-hapus ${meta.label}`;
+  if ($("retShortLabel")) $("retShortLabel").textContent = meta.short;
+}
+
+async function refreshSettings() {
+  const data = await api("/api/settings");
+  retentionHours = data.retention_hours || 24;
+  renderRetentionBadge();
+}
+
+function ttlRemaining(expTs) {
+  const rem = Math.max(0, expTs - Math.floor(Date.now() / 1000));
+  const days = Math.floor(rem / 86400);
+  const hours = Math.floor((rem % 86400) / 3600);
+  const mins = Math.floor((rem % 3600) / 60);
+  if (days > 0) return `${days} hari ${hours}j`;
+  return `${hours}j ${mins}m`;
+}
+
+function fmtUptime(sec) {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m ${sec % 60}s`;
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+  });
+  if (res.status === 401) {
+    showLogin();
+    throw new Error("Unauthorized");
+  }
+  if (!res.ok) {
+    let detail = "";
+    try { detail = (await res.json()).detail || ""; } catch { detail = await res.text(); }
+    throw new Error(detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+function showLogin() {
+  if (evtSource) { evtSource.close(); evtSource = null; }
+  if (fallbackTimer) clearInterval(fallbackTimer);
+  if (timeTick) clearInterval(timeTick);
+  closeModal();
+  document.title = "CFMail.app — Unlock";
+  $("appView").classList.add("hidden");
+  $("loginView").classList.remove("hidden");
+}
+
+function renderDomainControls() {
+  $("domainPills").innerHTML = domainsList.map((d) =>
+    `<button type="button" class="dom-pill ${d === selectedDomain ? "active" : ""}" onclick="pickDomain('${esc(d)}')">${esc(d)}</button>`
+  ).join("");
+  $("domainSelect").innerHTML = domainsList.map((d) =>
+    `<option value="${esc(d)}" ${d === selectedDomain ? "selected" : ""}>${esc(d)}</option>`
+  ).join("");
+}
+
+function syncActiveAddressUI(email) {
+  const clean = (email || "").trim();
+  $("activeEmail").value = clean;
+  $("activeEmail").placeholder = selectedDomain ? `Klik Generate untuk @${selectedDomain}` : "Pilih atau generate alamat";
+  $("copyEmailBtn").disabled = !clean;
+}
+
+window.pickDomain = async function(d) {
+  if (d === selectedDomain && !$("activeEmail").value.trim()) return;
+  selectedDomain = d;
+  localStorage.removeItem("cfmail_active_email");
+  syncActiveAddressUI("");
+  selectedId = null;
+  $("desk").classList.remove("mobile-detail");
+  renderDomainControls();
+  renderRecentStrip();
+  renderEmptyDetail();
+  await loadMessages();
+};
+
+function renderRecentStrip() {
+  const active = $("activeEmail").value.trim();
+  $("addrCount").textContent = savedInboxes.length;
+  if (!savedInboxes.length) {
+    $("recentRow").classList.add("hidden");
+    return;
+  }
+  $("recentRow").classList.remove("hidden");
+  const quick = savedInboxes.slice(0, 12);
+  $("recentChips").innerHTML = quick.map((item) => `
+    <span class="recent-chip ${item.email === active ? "active" : ""}" data-email="${esc(item.email)}">
+      ${item.pinned ? '<span style="color:#fbbf24">★</span>' : ""}
+      <span>${esc(item.email)}</span>
+      ${item.msg_count > 0 ? `<span class="chip-cnt">${item.msg_count}</span>` : ""}
+    </span>
+  `).join("");
+  $("recentChips").querySelectorAll(".recent-chip").forEach((el) => {
+    el.addEventListener("click", () => switchEmail(el.dataset.email));
+  });
+}
+
+async function refreshInboxes() {
+  const data = await api("/api/inboxes?limit=200");
+  savedInboxes = data.inboxes || [];
+  renderRecentStrip();
+}
+
+window.switchEmail = async function(email) {
+  const dom = email.split("@")[1];
+  if (domainsList.includes(dom)) {
+    selectedDomain = dom;
+    renderDomainControls();
+  }
+  syncActiveAddressUI(email);
+  localStorage.setItem("cfmail_active_email", email);
+  renderRecentStrip();
+  $("desk").classList.remove("mobile-detail");
+  await loadMessages();
+};
+
+async function refreshDomains() {
+  const { domains } = await api("/api/domains");
+  domainsList = domains || [];
+  if (!domainsList.includes(selectedDomain)) {
+    selectedDomain = domainsList[0] || "";
+  }
+  renderDomainControls();
+}
+
+function connectSSE() {
+  if (evtSource) evtSource.close();
+  evtSource = new EventSource("/api/events");
+  evtSource.addEventListener("ready", () => {
+    $("livePill").className = "live-chip";
+    $("sseLabel").textContent = "Live";
+  });
+  evtSource.addEventListener("message", async (e) => {
+    const data = JSON.parse(e.data);
+    showToast(data.otp_code ? `OTP Baru: ${data.otp_code}` : `Email baru: ${data.recipient}`);
+    await Promise.all([loadMessages(), refreshInboxes()]);
+  });
+  evtSource.onerror = async () => {
+    $("livePill").className = "live-chip warn";
+    $("sseLabel").textContent = "Reconnecting";
+    try { await api("/api/auth/check"); } catch {}
+  };
+}
+
+async function initApp() {
+  $("loginView").classList.add("hidden");
+  $("appView").classList.remove("hidden");
+  await Promise.all([refreshDomains(), refreshInboxes(), refreshSettings()]);
+
+  const saved = (localStorage.getItem("cfmail_active_email") || localStorage.getItem("cfmail_active_email"));
+  if (saved && savedInboxes.some((x) => x.email === saved)) {
+    selectedDomain = saved.split("@")[1];
+    renderDomainControls();
+    syncActiveAddressUI(saved);
+    renderRecentStrip();
+  } else if (savedInboxes.length) {
+    const first = savedInboxes[0].email;
+    selectedDomain = first.split("@")[1];
+    renderDomainControls();
+    syncActiveAddressUI(first);
+    localStorage.setItem("cfmail_active_email", first);
+    renderRecentStrip();
+  } else if (domainsList.length) {
+    await generateEmail();
+  }
+  renderEmptyDetail();
+  await loadMessages();
+  connectSSE();
+
+  if (fallbackTimer) clearInterval(fallbackTimer);
+  fallbackTimer = setInterval(() => { loadMessages(); refreshInboxes(); }, 15000);
+  if (timeTick) clearInterval(timeTick);
+  timeTick = setInterval(renderMessageList, 30000);
+}
+
+async function generateEmail() {
+  const domain = selectedDomain || domainsList[0];
+  const prefix = $("prefixInput").value.trim() || null;
+  const data = await api("/api/inboxes", {
+    method: "POST",
+    body: JSON.stringify({ domain, prefix }),
+  });
+  syncActiveAddressUI(data.email);
+  localStorage.setItem("cfmail_active_email", data.email);
+  await refreshInboxes();
+  $("desk").classList.remove("mobile-detail");
+  await loadMessages();
+  showToast(`Generated: ${data.email}`);
+}
+
+function renderMessageList() {
+  const unread = currentMessages.filter((m) => !m.is_read).length;
+  document.title = unread > 0 ? `(${unread}) CFMail.app` : "CFMail.app — OTP Workspace";
+  $("msgCount").textContent = currentMessages.length;
+
+  const list = $("msgList");
+  const mode = $("filterMode").value;
+  const activeEmail = $("activeEmail").value.trim();
+  if (mode === "current" && !activeEmail) {
+    list.innerHTML = `<div class="empty-state"><div>Domain <span class="mono" style="color:#7dd3fc">@${esc(selectedDomain)}</span> dipilih.</div><div style="font-size:12px">Klik <b>Generate</b> untuk membuat alamat baru, atau pilih dari <b>Alamat</b>.</div></div>`;
+    return;
+  }
+  if (!currentMessages.length) {
+    list.innerHTML = `<div class="empty-state"><div>Belum ada email masuk.</div><div style="font-size:12px">Kirim OTP ke alamat di Cloudflare Mail.app, email muncul otomatis real-time.</div></div>`;
+    return;
+  }
+
+  list.innerHTML = currentMessages.map((m) => `
+    <div class="msg-item ${m.id === selectedId ? "active" : ""} ${!m.is_read ? "unread" : ""}" onclick="selectMsg(${m.id})">
+      <div class="msg-top">
+        <span class="msg-sender">
+          ${!m.is_read ? '<span class="unread-dot"></span>' : ""}
+          ${esc(m.sender)}
+        </span>
+        <span title="${new Date(m.received_at * 1000).toLocaleString()}">${relTime(m.received_at)}</span>
+      </div>
+      <div class="msg-sub">${esc(m.subject || "(Tanpa Subjek)")}</div>
+      <div class="msg-foot">
+        <span class="msg-recip">${esc(m.recipient)}</span>
+        ${m.otp_code ? `<span class="otp-pill" onclick="event.stopPropagation();copyText('${esc(m.otp_code)}','OTP')">${esc(m.otp_code)}</span>` : ""}
+      </div>
+    </div>
+  `).join("");
+}
+
+async function loadMessages() {
+  const params = new URLSearchParams();
+  const mode = $("filterMode").value;
+  const email = $("activeEmail").value.trim();
+  const q = $("searchInput").value.trim();
+  if (mode === "current") {
+    if (!email) {
+      currentMessages = [];
+      renderMessageList();
+      return;
+    }
+    params.set("to", email);
+  }
+  if (q) params.set("q", q);
+
+  const data = await api("/api/messages?" + params.toString());
+  currentMessages = data.messages || [];
+  renderMessageList();
+}
+
+function renderEmptyDetail() {
+  const meta = getRetentionMeta(retentionHours);
+  $("viewerTitle").textContent = "MailViewer.app";
+  $("detailPane").innerHTML = `
+    <div class="empty-state">
+      <div class="emblem" style="width:46px;height:46px;border-radius:14px">
+        <svg class="icon" style="width:22px;height:22px" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+      </div>
+      <div style="font-size:15px;font-weight:600;color:var(--text)">Pilih email di Inbox.app</div>
+      <div style="font-size:12.5px;max-width:440px;color:var(--text-sec)">Mode Strict aktif — alamat & email otomatis terhapus setelah ${esc(meta.label.toLowerCase())} (Pin ★ agar permanen). Semua isi terenkripsi AES-256-GCM.</div>
+    </div>
+  `;
+}
+
+window.selectMsg = async function(id) {
+  selectedId = id;
+  $("desk").classList.add("mobile-detail");
+  const m = await api(`/api/messages/${id}`);
+  renderDetail(m);
+  loadMessages();
+};
+
+function renderDetail(m) {
+  $("viewerTitle").textContent = `MailViewer.app — ${m.sender}`;
+  const initial = esc((m.sender || "?")[0].toUpperCase());
+  const otpStrip = m.otp_code ? `
+    <div class="otp-strip">
+      <div>
+        <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;color:#7dd3fc">Extracted OTP</div>
+        <div class="otp-digits">${esc(m.otp_code)}</div>
+      </div>
+      <button class="os-btn pri" onclick="copyText('${esc(m.otp_code)}','OTP',this)">${ICON_COPY}<span>Copy OTP</span></button>
+    </div>
+  ` : "";
+
+  const linksBlock = (m.links && m.links.length) ? `
+    <div class="links-wrap">
+      ${m.links.map((l) => `<a class="link-chip" href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a>`).join("")}
+    </div>
+  ` : "";
+
+  $("detailPane").innerHTML = `
+    <div class="detail-head">
+      <div class="sender-block">
+        <div class="avatar">${initial}</div>
+        <div class="sender-info">
+          <div class="detail-subject">${esc(m.subject || "(Tanpa Subjek)")}</div>
+          <div class="detail-meta-line">
+            <span class="detail-from">${esc(m.sender)}</span>
+            <span class="detail-time">${new Date(m.received_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+          </div>
+          <div class="detail-to">To: <span class="mono">${esc(m.recipient)}</span></div>
+        </div>
+      </div>
+
+      <div class="sec-badges">
+        <span class="sec-badge">AES-256-GCM</span>
+        <span class="sec-badge">Pixel Guard</span>
+        <span class="sec-badge">Hapus dalam ${ttlRemaining(m.expires_at)}</span>
+      </div>
+
+      <div class="detail-toolbar">
+        <div class="seg-tabs">
+          <button class="${viewTab === "text" ? "active" : ""}" onclick="setTab('text', ${m.id})">Text</button>
+          ${m.html_body ? `<button class="${viewTab === "html" ? "active" : ""}" onclick="setTab('html', ${m.id})">HTML</button>` : ""}
+          <button class="${viewTab === "meta" ? "active" : ""}" onclick="setTab('meta', ${m.id})">JSON</button>
+        </div>
+        <button class="os-btn danger detail-del-btn" onclick="delMsg(${m.id}, this)">Delete</button>
+      </div>
+    </div>
+    ${otpStrip}
+    <div id="bodySlot"></div>
+    ${linksBlock}
+  `;
+
+  const slot = $("bodySlot");
+  if (viewTab === "html" && m.html_body) {
+    const iframe = document.createElement("iframe");
+    iframe.className = "body-iframe";
+    iframe.setAttribute("sandbox", "");
+    iframe.srcdoc = m.html_body;
+    slot.appendChild(iframe);
+  } else if (viewTab === "meta") {
+    const pre = document.createElement("pre");
+    pre.className = "body-pre";
+    pre.textContent = JSON.stringify({
+      id: m.id,
+      sender: m.sender,
+      recipient: m.recipient,
+      domain: m.domain,
+      subject: m.subject,
+      otp_code: m.otp_code,
+      links: m.links,
+      received_at: new Date(m.received_at * 1000).toISOString(),
+      expires_at: new Date(m.expires_at * 1000).toISOString(),
+    }, null, 2);
+    slot.appendChild(pre);
+  } else {
+    const pre = document.createElement("pre");
+    pre.className = "body-pre";
+    pre.textContent = m.text_body || "(Isi email kosong)";
+    slot.appendChild(pre);
+  }
+}
+
+window.setTab = async function(tab, id) {
+  viewTab = tab;
+  const m = await api(`/api/messages/${id}`);
+  renderDetail(m);
+};
+
+window.delMsg = function(id, btnEl) {
+  const run = async () => {
+    await api(`/api/messages/${id}`, { method: "DELETE" });
+    if (selectedId === id) {
+      selectedId = null;
+      $("desk").classList.remove("mobile-detail");
+      renderEmptyDetail();
+    }
+    showToast("Email dihapus");
+    await Promise.all([loadMessages(), refreshInboxes()]);
+  };
+  if (btnEl) armOrConfirm(btnEl, "Yakin Hapus?", run);
+  else run();
+};
+
+/* ---------- FLOATING OS MODALS (Domains / API / Monitor) ---------- */
+
+function openModal(title, html) {
+  $("modalTitle").textContent = title;
+  $("modalBody").innerHTML = html;
+  $("modalOverlay").classList.remove("hidden");
+}
+
+function closeModal() {
+  $("modalOverlay").classList.add("hidden");
+}
+
+async function openAddressesModal() {
+  await refreshInboxes();
+  openModal(`Addresses.app (${savedInboxes.length})`, `
+    <div class="search-wrap" style="padding:2px 10px">
+      <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="addrSearchInput" type="search" placeholder="Cari alamat atau domain..." />
+    </div>
+    <div class="addr-filter-row">
+      <button type="button" class="addr-fbtn ${addrModalFilter === "all" ? "active" : ""}" data-af="all">Semua (${savedInboxes.length})</button>
+      <button type="button" class="addr-fbtn ${addrModalFilter === "pinned" ? "active" : ""}" data-af="pinned">Pinned ★</button>
+      <button type="button" class="addr-fbtn ${addrModalFilter === "has_mail" ? "active" : ""}" data-af="has_mail">Ada Email</button>
+    </div>
+    <div id="addrModalList" class="addr-list"></div>
+  `);
+
+  const renderModalRows = () => {
+    const q = ($("addrSearchInput")?.value || "").trim().toLowerCase();
+    const active = $("activeEmail").value.trim();
+    const filtered = savedInboxes.filter((item) => {
+      if (addrModalFilter === "pinned" && !item.pinned) return false;
+      if (addrModalFilter === "has_mail" && item.msg_count <= 0) return false;
+      if (q && !item.email.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const box = $("addrModalList");
+    if (!filtered.length) {
+      box.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:24px 10px;font-size:12.5px">Tidak ada alamat yang cocok.</div>`;
+      return;
+    }
+
+    box.innerHTML = filtered.map((item) => `
+      <div class="addr-item ${item.email === active ? "active" : ""}" data-email="${esc(item.email)}">
+        <div class="addr-main">
+          <div class="addr-email">${esc(item.email)}</div>
+          <div class="addr-sub">
+            ${item.pinned ? `<span class="addr-perm-badge">★ Permanen</span>` : `<span>Sisa ${ttlRemaining(item.expires_at)}</span>`}
+            ${item.msg_count > 0 ? `<span class="addr-badge">${item.msg_count} email${item.unread_count > 0 ? ` • ${item.unread_count} baru` : ""}</span>` : ""}
+          </div>
+        </div>
+        <div class="addr-acts">
+          <button type="button" class="addr-act-btn ${item.pinned ? "pinned" : ""}" data-act="pin" title="Pin permanen">${item.pinned ? "★" : "☆"}</button>
+          <button type="button" class="addr-act-btn" data-act="copy" title="Copy">${ICON_COPY}</button>
+          <button type="button" class="addr-act-btn del" data-act="del" title="Hapus alamat & email">✕</button>
+        </div>
+      </div>
+    `).join("");
+
+    box.querySelectorAll(".addr-item").forEach((row) => {
+      const email = row.dataset.email;
+      const item = savedInboxes.find((x) => x.email === email);
+      row.addEventListener("click", async () => {
+        await switchEmail(email);
+        closeModal();
+      });
+      row.querySelector('[data-act="pin"]').addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await api(`/api/inboxes/${encodeURIComponent(email)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ pinned: !item.pinned }),
+        });
+        await refreshInboxes();
+        renderModalRows();
+      });
+      row.querySelector('[data-act="copy"]').addEventListener("click", (e) => {
+        e.stopPropagation();
+        copyText(email, "Email");
+      });
+      row.querySelector('[data-act="del"]').addEventListener("click", (e) => {
+        e.stopPropagation();
+        armOrConfirm(e.currentTarget, "Hapus?", async () => {
+          await api(`/api/inboxes/${encodeURIComponent(email)}`, { method: "DELETE" });
+          if ($("activeEmail").value.trim() === email) {
+            localStorage.removeItem("cfmail_active_email");
+            syncActiveAddressUI("");
+            selectedId = null;
+            $("desk").classList.remove("mobile-detail");
+            renderEmptyDetail();
+          }
+          await Promise.all([refreshInboxes(), loadMessages()]);
+          $("modalTitle").textContent = `Addresses.app (${savedInboxes.length})`;
+          renderModalRows();
+          showToast("Alamat & emailnya dihapus permanen");
+        });
+      });
+    });
+  };
+
+  $("addrSearchInput").addEventListener("input", renderModalRows);
+  $("modalBody").querySelectorAll(".addr-fbtn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      addrModalFilter = btn.dataset.af;
+      $("modalBody").querySelectorAll(".addr-fbtn").forEach((b) => b.classList.toggle("active", b === btn));
+      renderModalRows();
+    });
+  });
+
+  renderModalRows();
+  $("addrSearchInput").focus();
+}
+
+async function openDomainsModal() {
+  const { items } = await api("/api/domains");
+  const rows = (items || []).map((d) => `
+    <div class="dom-row">
+      <div>
+        <div class="mono" style="font-weight:700;color:#e0f2fe">${esc(d.domain)}</div>
+        <div style="font-size:11px;color:#6ee7b7">${d.zone_id ? `Active Routing • CF (${esc(d.zone_id.slice(0, 8))})` : "Active Routing"}</div>
+      </div>
+      <button class="os-btn danger" style="padding:5px 10px;font-size:12px" onclick="deleteDomainUI('${esc(d.domain)}', this)">Hapus</button>
+    </div>
+  `).join("");
+
+  openModal("DomainManager.app", `
+    <form id="addDomForm" style="display:flex;flex-direction:column;gap:10px">
+      <div class="dom-form-row">
+        <input id="newDomInput" class="os-input mono" type="text" placeholder="contoh: domainbaru.com" autocapitalize="off" autocorrect="off" spellcheck="false" required />
+        <button id="addDomSubmit" type="submit" class="os-btn pri">Tambah</button>
+      </div>
+      <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--text-sec);cursor:pointer;line-height:1.4">
+        <input id="autoCfChk" type="checkbox" checked style="margin-top:2px;flex-shrink:0" />
+        <span>Auto-setup Cloudflare Email Routing, MX/SPF & Catch-All ke Worker</span>
+      </label>
+      <div id="domErr" class="err-msg"></div>
+    </form>
+    <div style="display:flex;flex-direction:column;gap:8px">${rows}</div>
+  `);
+
+  $("addDomForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("domErr").textContent = "";
+    const btn = $("addDomSubmit");
+    btn.disabled = true;
+    btn.textContent = "Setting up...";
+    try {
+      const domain = $("newDomInput").value.trim();
+      const auto_cloudflare = $("autoCfChk").checked;
+      await api("/api/domains", {
+        method: "POST",
+        body: JSON.stringify({ domain, auto_cloudflare }),
+      });
+      await refreshDomains();
+      showToast(`Domain ${domain} aktif!`);
+      await openDomainsModal();
+    } catch (err) {
+      $("domErr").textContent = err.message;
+      btn.disabled = false;
+      btn.textContent = "Tambah";
+    }
+  });
+}
+
+window.deleteDomainUI = function(dom, btnEl) {
+  const run = async () => {
+    try {
+      await api(`/api/domains/${encodeURIComponent(dom)}`, { method: "DELETE" });
+      await refreshDomains();
+      showToast(`Domain ${dom} dihapus`);
+      await openDomainsModal();
+    } catch (err) {
+      showToast(err.message);
+    }
+  };
+  if (btnEl) armOrConfirm(btnEl, "Yakin?", run);
+  else run();
+};
+
+function openApiModal() {
+  const email = $("activeEmail").value || "user@example.com";
+  const otpCmd = `curl -H "Authorization: Bearer <API_TOKEN>" \\\n  "https://${location.host}/api/otp?to=${email}&wait=30"`;
+  const listCmd = `curl -H "Authorization: Bearer <API_TOKEN>" \\\n  "https://${location.host}/api/messages?to=${email}"`;
+
+  openModal("API.app — Automation Snippets", `
+    <div style="font-size:12.5px;color:var(--text-sec)">Long-poll OTP endpoint (tunggu hingga 30 detik sampai OTP masuk):</div>
+    <pre class="body-pre" style="margin-top:0">${esc(otpCmd)}</pre>
+    <button id="copyOtpCurlBtn" type="button" class="os-btn full">${ICON_COPY}<span>Copy OTP cURL</span></button>
+    <div style="font-size:12.5px;color:var(--text-sec);margin-top:6px">Daftar email masuk:</div>
+    <pre class="body-pre" style="margin-top:0">${esc(listCmd)}</pre>
+    <button id="copyListCurlBtn" type="button" class="os-btn full">${ICON_COPY}<span>Copy List cURL</span></button>
+  `);
+
+  $("copyOtpCurlBtn").addEventListener("click", () => copyText(otpCmd, "cURL OTP", $("copyOtpCurlBtn")));
+  $("copyListCurlBtn").addEventListener("click", () => copyText(listCmd, "cURL List", $("copyListCurlBtn")));
+}
+
+async function openRetentionModal() {
+  await refreshSettings();
+  let picked = retentionHours;
+
+  openModal("Retention.app — Masa Aktif Alamat", `
+    <div style="font-size:12.5px;color:var(--text-sec)">Atur masa aktif default untuk alamat <b>baru</b> yang di-generate. Alamat lama tetap mengikuti masa aktifnya masing-masing (Pin <b style="color:#fcd34d">★</b> permanen):</div>
+    <div id="retOptions" class="ret-options">
+      ${RETENTION_PRESETS.map((p) => `
+        <button type="button" class="ret-opt ${p.hours === picked ? "active" : ""}" data-hours="${p.hours}">
+          <div>
+            <div class="ret-opt-title">${esc(p.label)}</div>
+            <div class="ret-opt-desc">${esc(p.desc)}</div>
+          </div>
+          <span class="ret-opt-tag">${esc(p.tag)}</span>
+        </button>
+      `).join("")}
+    </div>
+    <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--text-sec);cursor:pointer;line-height:1.4">
+      <input id="applyExistingChk" type="checkbox" style="margin-top:2px;flex-shrink:0" />
+      <span>Terapkan juga ke semua alamat lama (opsional)</span>
+    </label>
+    <button id="saveRetentionBtn" type="button" class="os-btn pri full">Simpan Pengaturan</button>
+  `);
+
+  $("retOptions").querySelectorAll(".ret-opt").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      picked = Number(btn.dataset.hours);
+      $("retOptions").querySelectorAll(".ret-opt").forEach((b) => b.classList.toggle("active", b === btn));
+    });
+  });
+
+  $("saveRetentionBtn").addEventListener("click", async () => {
+    const btn = $("saveRetentionBtn");
+    btn.disabled = true;
+    btn.textContent = "Menyimpan...";
+    try {
+      const apply_existing = $("applyExistingChk").checked;
+      await api("/api/settings", {
+        method: "PATCH",
+        body: JSON.stringify({ retention_hours: picked, apply_existing }),
+      });
+      retentionHours = picked;
+      renderRetentionBadge();
+      if (selectedId) {
+        const m = await api(`/api/messages/${selectedId}`);
+        renderDetail(m);
+      } else {
+        renderEmptyDetail();
+      }
+      await Promise.all([loadMessages(), refreshInboxes()]);
+      closeModal();
+      showToast(`Masa aktif alamat diatur ke ${getRetentionMeta(picked).label}`);
+    } catch (err) {
+      showToast(err.message);
+      btn.disabled = false;
+      btn.textContent = "Simpan Pengaturan";
+    }
+  });
+}
+
+async function openStatsModal() {
+  const st = await api("/api/stats");
+  const kb = (st.db_size_bytes / 1024).toFixed(1);
+  openModal("SystemMonitor.app", `
+    <div class="stat-grid">
+      <div class="stat-box"><div class="stat-lbl">Active Messages</div><div class="stat-val">${st.active_messages}</div></div>
+      <div class="stat-box"><div class="stat-lbl">OTP Detected</div><div class="stat-val">${st.messages_with_otp}</div></div>
+      <div class="stat-box"><div class="stat-lbl">Uptime</div><div class="stat-val">${fmtUptime(st.uptime_seconds)}</div></div>
+      <div class="stat-box"><div class="stat-lbl">SQLite WAL Size</div><div class="stat-val">${kb} KB</div></div>
+      <div class="stat-box"><div class="stat-lbl">Active Domains</div><div class="stat-val">${st.domains.length}</div></div>
+      <div class="stat-box"><div class="stat-lbl">SSE Clients</div><div class="stat-val">${st.sse_clients}</div></div>
+    </div>
+  `);
+}
+
+/* ---------- EVENT BINDINGS ---------- */
+
+$("domainSelect").addEventListener("change", (e) => {
+  pickDomain(e.target.value);
+});
+$("mobileBackBtn").addEventListener("click", () => $("desk").classList.remove("mobile-detail"));
+$("openDomainsBtn").addEventListener("click", openDomainsModal);
+$("addDomainQuickBtn").addEventListener("click", openDomainsModal);
+$("openAddressesBtn").addEventListener("click", openAddressesModal);
+$("activeEmail").addEventListener("click", openAddressesModal);
+$("openRetentionBtn").addEventListener("click", openRetentionModal);
+$("openApiBtn").addEventListener("click", openApiModal);
+$("openStatsBtn").addEventListener("click", openStatsModal);
+$("modalCloseBtn").addEventListener("click", closeModal);
+$("modalCloseDot").addEventListener("click", closeModal);
+$("modalOverlay").addEventListener("click", (e) => { if (e.target === $("modalOverlay")) closeModal(); });
+
+$("toggleTokenBtn").addEventListener("click", () => {
+  const inp = $("tokenInput");
+  inp.type = inp.type === "password" ? "text" : "password";
+});
+
+$("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("loginErr").textContent = "";
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: $("tokenInput").value }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Token tidak valid");
+    }
+    await initApp();
+  } catch (err) {
+    $("loginErr").textContent = err.message;
+  }
+});
+
+$("genBtn").addEventListener("click", generateEmail);
+$("copyEmailBtn").addEventListener("click", () => copyText($("activeEmail").value, "Email", $("copyEmailBtn")));
+$("refreshBtn").addEventListener("click", () => { loadMessages(); showToast("Diperbarui"); });
+$("filterMode").addEventListener("change", loadMessages);
+$("searchInput").addEventListener("input", () => {
+  clearTimeout($("searchInput")._t);
+  $("searchInput")._t = setTimeout(loadMessages, 200);
+});
+$("logoutBtn").addEventListener("click", async () => {
+  await fetch("/api/auth/logout", { method: "POST" });
+  showLogin();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") return closeModal();
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+  if (e.key === "/") { e.preventDefault(); $("searchInput").focus(); }
+  else if (e.key === "g") { generateEmail(); }
+  else if (e.key === "r") { loadMessages(); showToast("Diperbarui"); }
+});
+
+(async () => {
+  try {
+    await api("/api/auth/check");
+    await initApp();
+  } catch {
+    showLogin();
+  }
+})();

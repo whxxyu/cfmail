@@ -1,0 +1,17 @@
+# Secrets & runtime state
+.env
+*.db
+*.db-wal
+*.db-shm
+
+# Python environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
