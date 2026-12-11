@@ -184,6 +184,7 @@ window.pickDomain = async function(d) {
   syncActiveAddressUI("");
   inboxScope = "current";
   inboxChipFilter = "all";
+  closeInboxDrawer();
   syncInboxControlsUI();
   selectedId = null;
   $("desk").classList.remove("mobile-detail");
@@ -193,42 +194,93 @@ window.pickDomain = async function(d) {
   await loadMessages();
 };
 
+function openInboxDrawer() {
+  $("inboxDrawer")?.classList.remove("hidden");
+  $("inboxDrawerBackdrop")?.classList.remove("hidden");
+  $("inboxMenuBtn")?.setAttribute("aria-expanded", "true");
+}
+
+function closeInboxDrawer() {
+  $("inboxDrawer")?.classList.add("hidden");
+  $("inboxDrawerBackdrop")?.classList.add("hidden");
+  $("inboxMenuBtn")?.setAttribute("aria-expanded", "false");
+}
+
 function syncInboxControlsUI() {
-  const curBtn = $("scopeCurrentBtn");
-  const allBtn = $("scopeAllBtn");
-  if (curBtn && allBtn) {
-    const isCur = inboxScope === "current";
-    curBtn.classList.toggle("active", isCur);
-    curBtn.setAttribute("aria-selected", String(isCur));
-    allBtn.classList.toggle("active", !isCur);
-    allBtn.setAttribute("aria-selected", String(!isCur));
+  const input = $("searchInput");
+  if (input) {
+    input.placeholder = inboxScope === "all" ? "Cari di Semua Kotak Masuk..." : "Cari di Kotak Masuk...";
   }
-  document.querySelectorAll("#inboxFilterChips .inbox-chip").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.filter === inboxChipFilter);
+  const tag = $("inboxScopeTag");
+  if (tag) {
+    const filterNames = { unread: "Belum Dibaca ✕", otp: "OTP ✕", link: "Link ✕" };
+    if (filterNames[inboxChipFilter]) {
+      tag.textContent = filterNames[inboxChipFilter];
+      tag.classList.add("active");
+    } else if (inboxScope === "all") {
+      tag.textContent = "Semua";
+      tag.classList.add("active");
+    } else {
+      tag.textContent = "Email Ini";
+      tag.classList.remove("active");
+    }
+  }
+  document.querySelectorAll("#inboxDrawer [data-gd-scope]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.gdScope === inboxScope && inboxChipFilter === "all");
+  });
+  document.querySelectorAll("#inboxDrawer [data-gd-filter]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.gdFilter === inboxChipFilter);
   });
 }
 
 function syncUnreadIndicators() {
   const active = $("activeEmail").value.trim();
   const totalUnread = savedInboxes.reduce((sum, x) => sum + (x.unread_count || 0), 0);
-  const otherUnread = savedInboxes.reduce((sum, x) => sum + (x.email !== active ? (x.unread_count || 0) : 0), 0);
+  const otherUnreadList = savedInboxes.filter((x) => x.email !== active && (x.unread_count || 0) > 0);
+  const otherUnread = otherUnreadList.reduce((sum, x) => sum + (x.unread_count || 0), 0);
   const activeBox = savedInboxes.find((x) => x.email === active);
 
   const dot = $("addrUnreadDot");
   if (dot) dot.classList.toggle("hidden", totalUnread <= 0);
 
-  const curCnt = $("scopeCurrentCnt");
-  if (curCnt) {
-    const n = activeBox ? (activeBox.msg_count || 0) : 0;
-    curCnt.textContent = n;
-    curCnt.classList.toggle("hidden", !active || n <= 0);
-  }
+  const menuDot = $("inboxMenuDot");
+  if (menuDot) menuDot.classList.toggle("hidden", otherUnread <= 0);
 
-  const allBadge = $("scopeAllBadge");
+  const curCnt = $("gdCurrentCnt");
+  if (curCnt) curCnt.textContent = activeBox ? (activeBox.msg_count || 0) : 0;
+
+  const allBadge = $("gdAllBadge");
   if (allBadge) {
     const badgeNum = inboxScope === "current" ? otherUnread : totalUnread;
     allBadge.textContent = `${badgeNum} baru`;
     allBadge.classList.toggle("hidden", badgeNum <= 0);
+  }
+
+  const gdUnread = $("gdUnreadCnt");
+  if (gdUnread) gdUnread.textContent = totalUnread;
+
+  // Conditional Smart Alert Strip: ONLY shown when viewing Email Ini & another address has unread mail
+  const bar = $("otherUnreadBar");
+  const barText = $("otherUnreadText");
+  const barBtn = $("otherUnreadOpenBtn");
+  if (bar && barText && barBtn) {
+    if (inboxScope === "current" && otherUnread > 0) {
+      bar.classList.remove("hidden");
+      if (otherUnreadList.length === 1) {
+        const target = otherUnreadList[0];
+        barText.innerHTML = `<b>${target.unread_count} baru</b> di <span class="mono">${esc(target.email)}</span>`;
+        barBtn.textContent = "Buka →";
+        barBtn.dataset.mode = "single";
+        barBtn.dataset.email = target.email;
+      } else {
+        barText.innerHTML = `<b>${otherUnread} baru</b> di <b>${otherUnreadList.length} alamat lain</b>`;
+        barBtn.textContent = "Lihat →";
+        barBtn.dataset.mode = "all";
+        delete barBtn.dataset.email;
+      }
+    } else {
+      bar.classList.add("hidden");
+    }
   }
 
   document.title = totalUnread > 0 ? `(${totalUnread}) CFMail.app` : "CFMail.app — OTP Workspace";
@@ -273,6 +325,7 @@ window.switchEmail = async function(email) {
   localStorage.setItem("cfmail_active_email", email);
   inboxScope = "current";
   inboxChipFilter = "all";
+  closeInboxDrawer();
   syncInboxControlsUI();
   renderRecentStrip();
   $("desk").classList.remove("mobile-detail");
@@ -322,6 +375,7 @@ async function initApp() {
   $("appView").classList.remove("hidden");
   inboxScope = "current";
   inboxChipFilter = "all";
+  closeInboxDrawer();
   syncInboxControlsUI();
   await Promise.all([refreshDomains(), refreshInboxes(), refreshSettings()]);
 
@@ -362,6 +416,7 @@ async function generateEmail() {
   localStorage.setItem("cfmail_active_email", data.email);
   inboxScope = "current";
   inboxChipFilter = "all";
+  closeInboxDrawer();
   syncInboxControlsUI();
   await refreshInboxes();
   $("desk").classList.remove("mobile-detail");
@@ -370,12 +425,6 @@ async function generateEmail() {
 }
 
 function applyInboxChipFilter() {
-  const unreadInScope = scopeMessages.filter((m) => !m.is_read).length;
-  const chipUnread = $("chipUnreadCnt");
-  if (chipUnread) {
-    chipUnread.textContent = unreadInScope > 0 ? ` (${unreadInScope})` : "";
-    chipUnread.classList.toggle("hidden", unreadInScope <= 0);
-  }
   currentMessages = scopeMessages.filter((m) => {
     if (inboxChipFilter === "unread") return !m.is_read;
     if (inboxChipFilter === "otp") return Boolean(m.otp_code);
@@ -1024,25 +1073,67 @@ $("loginForm").addEventListener("submit", async (e) => {
 $("genBtn").addEventListener("click", generateEmail);
 $("copyEmailBtn").addEventListener("click", () => copyText($("activeEmail").value, "Email", $("copyEmailBtn")));
 $("refreshBtn").addEventListener("click", () => { loadMessages(); showToast("Diperbarui"); });
-$("scopeCurrentBtn").addEventListener("click", () => {
-  if (inboxScope === "current") return;
-  inboxScope = "current";
-  syncInboxControlsUI();
-  syncUnreadIndicators();
-  loadMessages();
+$("inboxMenuBtn").addEventListener("click", () => {
+  if ($("inboxDrawer").classList.contains("hidden")) openInboxDrawer();
+  else closeInboxDrawer();
 });
-$("scopeAllBtn").addEventListener("click", () => {
-  if (inboxScope === "all") return;
-  inboxScope = "all";
-  syncInboxControlsUI();
-  syncUnreadIndicators();
-  loadMessages();
-});
-document.querySelectorAll("#inboxFilterChips .inbox-chip").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    inboxChipFilter = btn.dataset.filter || "all";
+$("inboxDrawerCloseBtn").addEventListener("click", closeInboxDrawer);
+$("inboxDrawerBackdrop").addEventListener("click", closeInboxDrawer);
+
+$("inboxScopeTag").addEventListener("click", () => {
+  if (inboxChipFilter !== "all") {
+    inboxChipFilter = "all";
     syncInboxControlsUI();
     applyInboxChipFilter();
+    return;
+  }
+  if ($("inboxDrawer").classList.contains("hidden")) openInboxDrawer();
+  else closeInboxDrawer();
+});
+
+$("otherUnreadOpenBtn").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  if (btn.dataset.mode === "single" && btn.dataset.email) {
+    await switchEmail(btn.dataset.email);
+    const newestUnread = scopeMessages.find((m) => !m.is_read) || scopeMessages[0];
+    if (newestUnread) await selectMsg(newestUnread.id);
+  } else {
+    inboxScope = "all";
+    inboxChipFilter = "unread";
+    closeInboxDrawer();
+    syncInboxControlsUI();
+    syncUnreadIndicators();
+    await loadMessages();
+  }
+});
+
+document.querySelectorAll("#inboxDrawer [data-gd-scope]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    inboxScope = btn.dataset.gdScope || "current";
+    inboxChipFilter = "all";
+    closeInboxDrawer();
+    syncInboxControlsUI();
+    syncUnreadIndicators();
+    loadMessages();
+  });
+});
+
+document.querySelectorAll("#inboxDrawer [data-gd-filter]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const f = btn.dataset.gdFilter || "all";
+    inboxChipFilter = inboxChipFilter === f ? "all" : f;
+    // If user clicks Belum Dibaca while current address has 0 unread but others have unread, jump to All Inboxes
+    if (inboxChipFilter === "unread" && inboxScope === "current") {
+      const curUnread = scopeMessages.filter((m) => !m.is_read).length;
+      const totalUnread = savedInboxes.reduce((sum, x) => sum + (x.unread_count || 0), 0);
+      if (curUnread === 0 && totalUnread > 0) {
+        inboxScope = "all";
+      }
+    }
+    closeInboxDrawer();
+    syncInboxControlsUI();
+    syncUnreadIndicators();
+    await loadMessages();
   });
 });
 $("searchInput").addEventListener("input", () => {
@@ -1055,7 +1146,7 @@ $("logoutBtn").addEventListener("click", async () => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") return closeModal();
+  if (e.key === "Escape") { closeInboxDrawer(); return closeModal(); }
   if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
   if (e.key === "/") { e.preventDefault(); $("searchInput").focus(); }
   else if (e.key === "g") { generateEmail(); }

@@ -525,44 +525,118 @@ input:focus, select:focus { outline: none; }
   background: var(--badge-bg); color: var(--ok-fg);
 }
 
-/* Inbox.app */
+/* Inbox.app — Gmail Search Pill, Slide-Over Drawer & Conditional Smart Alert */
 .inbox-controls {
-  padding: 10px 12px 9px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border-soft);
   display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
 }
-.inbox-scope {
-  display: grid; grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.22fr); gap: 3px;
-  padding: 3px; border-radius: 10px;
+.search-pill {
+  width: 100%; min-width: 0;
+  display: flex; align-items: center; gap: 6px;
   background: var(--well-bg); border: 1px solid var(--border);
+  border-radius: 999px; padding: 3px 8px 3px 5px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.scope-btn {
-  border: none; background: transparent; color: var(--text-sec);
-  padding: 6px 8px; border-radius: 7px; font-size: 12px; font-weight: 500;
+.search-pill:focus-within {
+  border-color: var(--accent-fg);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.search-pill input {
+  border: none; background: transparent; padding: 6px 2px;
+  flex: 1; min-width: 0;
+}
+.gs-menu-btn {
+  position: relative; border: none; background: transparent; color: var(--text-sec);
+  width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; flex-shrink: 0;
   cursor: pointer; touch-action: manipulation;
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  white-space: nowrap; min-width: 0;
   transition: background 0.15s ease, color 0.15s ease;
 }
-.scope-btn:hover { color: var(--text); }
-.scope-btn.active {
-  background: var(--ctrl-hover); color: var(--text); font-weight: 600;
+.gs-menu-btn:hover { background: var(--ctrl-hover); color: var(--text); }
+.gs-dot {
+  position: absolute; top: 5px; right: 4px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--unread-dot); box-shadow: 0 0 8px var(--unread-glow);
+  border: 1.5px solid var(--well-bg);
 }
-[data-theme="light"] .scope-btn.active {
-  background: #ffffff;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.10);
+.gs-scope-tag {
+  border: 1px solid var(--border-soft); background: var(--ctrl-bg); color: var(--text-sec);
+  border-radius: 999px; padding: 4px 9px; font-size: 11px; font-weight: 600;
+  cursor: pointer; white-space: nowrap; flex-shrink: 0; touch-action: manipulation;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.scope-cnt {
-  font-family: var(--mono); font-size: 10.5px; font-weight: 700;
-  padding: 1px 6px; border-radius: 999px;
-  background: var(--ctrl-bg); color: var(--text-sec);
+.gs-scope-tag:hover { background: var(--ctrl-hover); color: var(--text); }
+.gs-scope-tag.active {
+  background: var(--link-bg); border-color: var(--chip-active-brd); color: var(--accent-fg);
 }
-.scope-btn.active .scope-cnt { color: var(--text); }
-.scope-new {
-  font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+
+.smart-pill {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 8px 6px 11px; border-radius: 9px;
+  background: var(--otp-bg); border: 1px solid var(--link-brd);
+  font-size: 11.5px; color: var(--text);
+}
+.smart-pill-l { display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; }
+.smart-pill-l > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.smart-pill-go {
+  border: none; cursor: pointer; flex-shrink: 0; touch-action: manipulation;
+  background: var(--pri-grad); color: #fff;
+  font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+  white-space: nowrap;
+}
+.smart-pill-go:hover { filter: brightness(1.08); }
+
+/* Slide-Over Drawer inside Inbox.app */
+.inbox-drawer-backdrop {
+  position: absolute; top: 38px; left: 0; right: 0; bottom: 0; z-index: 18;
+  background: var(--modal-backdrop);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.inbox-drawer {
+  position: absolute; top: 38px; left: 0; bottom: 0; width: min(252px, 82%); z-index: 20;
+  background: var(--select-opt-bg);
+  border-right: 1px solid var(--border);
+  box-shadow: 16px 0 40px rgba(0, 0, 0, 0.45);
+  padding: 10px 10px 14px;
+  display: flex; flex-direction: column; gap: 3px;
+  overflow-y: auto;
+}
+.gd-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 4px 8px 10px; font-size: 12px; font-weight: 700; color: var(--text-sec);
+  border-bottom: 1px solid var(--border-soft); margin-bottom: 6px;
+}
+.gd-close {
+  border: 1px solid var(--border-soft); background: var(--ctrl-bg); color: var(--text-sec);
+  border-radius: 7px; width: 26px; height: 26px; cursor: pointer;
+  display: grid; place-items: center; font-size: 11px;
+}
+.gd-close:hover { background: var(--ctrl-hover); color: var(--text); }
+.gd-sec {
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--text-muted); padding: 6px 10px 4px;
+}
+.gd-sep { height: 1px; background: var(--border-soft); margin: 6px 8px; }
+.gd-item {
+  border: 1px solid transparent; background: transparent; color: var(--text-sec);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 9px 10px; border-radius: 9px; font-size: 12.5px; font-weight: 500;
+  cursor: pointer; touch-action: manipulation; text-align: left; width: 100%;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.gd-item:hover { background: var(--ctrl-bg); color: var(--text); }
+.gd-item.active {
+  background: var(--active-row); border-color: var(--link-brd);
+  color: var(--text); font-weight: 600;
+}
+.gd-lbl { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+.gd-cnt { font-family: var(--mono); font-size: 11px; color: var(--text-muted); flex-shrink: 0; }
+.gd-pill {
+  font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; flex-shrink: 0;
   background: var(--link-bg); color: var(--accent-fg); border: 1px solid var(--link-brd);
-  line-height: 1.35; flex-shrink: 0;
 }
+
 .search-wrap {
   width: 100%; min-width: 0; display: flex; align-items: center; gap: 8px;
   background: var(--well-bg); border: 1px solid var(--border);
@@ -571,23 +645,6 @@ input:focus, select:focus { outline: none; }
 }
 .search-wrap:focus-within { border-color: var(--accent-fg); box-shadow: 0 0 0 3px var(--focus-ring); }
 .search-wrap input { border: none; background: transparent; padding: 7px 0; flex: 1; min-width: 0; }
-.inbox-chips {
-  display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
-  overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
-}
-.inbox-chips::-webkit-scrollbar { display: none; }
-.inbox-chip {
-  border: 1px solid var(--border-soft); background: var(--ctrl-bg); color: var(--text-sec);
-  border-radius: 999px; padding: 4px 10px; font-size: 11.5px; font-weight: 500;
-  cursor: pointer; touch-action: manipulation; white-space: nowrap; flex-shrink: 0;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-.inbox-chip:hover { color: var(--text); border-color: var(--border); }
-.inbox-chip.active {
-  background: var(--link-bg); border-color: var(--chip-active-brd);
-  color: var(--text); font-weight: 600;
-}
-.chip-meta { color: var(--accent-fg); font-weight: 700; }
 
 .msg-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .msg-item {
@@ -873,7 +930,7 @@ iframe.body-iframe {
   .domain-pills { display: none; }
 
   .os-shell { height: auto; min-height: 100dvh; }
-  .os-input, .os-select, .search-wrap input, .pass-wrap input { font-size: 16px; }
+  .os-input, .os-select, .search-wrap input, .search-pill input, .pass-wrap input { font-size: 16px; }
   .active-addr { font-size: 14px; }
 
   .os-desk {
@@ -940,8 +997,7 @@ iframe.body-iframe {
     font-size: 12px;
   }
 
-  .inbox-controls { padding: 9px 10px 8px; gap: 7px; }
-  .scope-btn { font-size: 11.5px; padding: 6px 6px; gap: 5px; }
+  .inbox-controls { padding: 9px 10px; gap: 7px; }
   .magic-actions { width: 100%; display: grid; grid-template-columns: 1fr auto; }
   .img-guard-btn { width: 100%; }
   .toast { left: 14px; right: 14px; text-align: center; }

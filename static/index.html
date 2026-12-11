@@ -15,7 +15,7 @@
       if (m) m.setAttribute("content", t === "light" ? "#f4f6fa" : "#000000");
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=oled8" />
+  <link rel="stylesheet" href="/static/app.css?v=oled9" />
 </head>
 <body>
   <div class="os-bg" aria-hidden="true">
@@ -143,27 +143,65 @@
           <span class="os-wspacer"></span>
         </div>
         <div class="inbox-controls">
-          <div class="inbox-scope" role="tablist" aria-label="Scope kotak masuk">
-            <button type="button" id="scopeCurrentBtn" class="scope-btn active" role="tab" aria-selected="true" data-scope="current">
-              <span>Kotak Masuk</span>
-              <span id="scopeCurrentCnt" class="scope-cnt hidden">0</span>
+          <div class="search-pill">
+            <button type="button" id="inboxMenuBtn" class="gs-menu-btn" title="Menu kotak masuk &amp; filter" aria-label="Menu kotak masuk" aria-expanded="false">
+              <svg class="icon" viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+              <span id="inboxMenuDot" class="gs-dot hidden" aria-hidden="true"></span>
             </button>
-            <button type="button" id="scopeAllBtn" class="scope-btn" role="tab" aria-selected="false" data-scope="all">
-              <span>Semua Kotak Masuk</span>
-              <span id="scopeAllBadge" class="scope-new hidden">0 baru</span>
-            </button>
+            <input id="searchInput" type="search" placeholder="Cari di Kotak Masuk..." />
+            <button type="button" id="inboxScopeTag" class="gs-scope-tag" title="Filter kotak masuk">Email Ini</button>
           </div>
-          <div class="search-wrap">
-            <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input id="searchInput" type="search" placeholder="Cari email, pengirim, atau OTP..." />
-          </div>
-          <div id="inboxFilterChips" class="inbox-chips" role="group" aria-label="Filter email">
-            <button type="button" class="inbox-chip active" data-filter="all">Semua</button>
-            <button type="button" class="inbox-chip" data-filter="unread">Belum Dibaca<span id="chipUnreadCnt" class="chip-meta hidden"></span></button>
-            <button type="button" class="inbox-chip" data-filter="otp">OTP</button>
-            <button type="button" class="inbox-chip" data-filter="link">Link</button>
+          <div id="otherUnreadBar" class="smart-pill hidden">
+            <div class="smart-pill-l">
+              <span class="unread-dot"></span>
+              <span id="otherUnreadText"></span>
+            </div>
+            <button type="button" id="otherUnreadOpenBtn" class="smart-pill-go">Buka →</button>
           </div>
         </div>
+
+        <div id="inboxDrawerBackdrop" class="inbox-drawer-backdrop hidden"></div>
+        <aside id="inboxDrawer" class="inbox-drawer hidden" aria-label="Menu Kotak Masuk">
+          <div class="gd-head">
+            <span>Menu Inbox</span>
+            <button type="button" id="inboxDrawerCloseBtn" class="gd-close" aria-label="Tutup menu">✕</button>
+          </div>
+          <button type="button" class="gd-item active" data-gd-scope="current">
+            <span class="gd-lbl">
+              <svg class="icon" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+              <span>Kotak Masuk</span>
+            </span>
+            <span id="gdCurrentCnt" class="gd-cnt">0</span>
+          </button>
+          <button type="button" class="gd-item" data-gd-scope="all">
+            <span class="gd-lbl">
+              <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+              <span>Semua Kotak Masuk</span>
+            </span>
+            <span id="gdAllBadge" class="gd-pill hidden">0 baru</span>
+          </button>
+          <div class="gd-sep"></div>
+          <div class="gd-sec">Filter Cepat</div>
+          <button type="button" class="gd-item" data-gd-filter="unread">
+            <span class="gd-lbl">
+              <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></svg>
+              <span>Belum Dibaca</span>
+            </span>
+            <span id="gdUnreadCnt" class="gd-cnt">0</span>
+          </button>
+          <button type="button" class="gd-item" data-gd-filter="otp">
+            <span class="gd-lbl">
+              <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <span>Kode OTP</span>
+            </span>
+          </button>
+          <button type="button" class="gd-item" data-gd-filter="link">
+            <span class="gd-lbl">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              <span>Magic Link</span>
+            </span>
+          </button>
+        </aside>
         <div id="msgList" class="msg-list"></div>
       </section>
 
@@ -193,6 +231,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=oled8"></script>
+  <script src="/static/app.js?v=oled9"></script>
 </body>
 </html>
