@@ -209,7 +209,7 @@ function closeInboxDrawer() {
 function syncInboxControlsUI() {
   const input = $("searchInput");
   if (input) {
-    input.placeholder = inboxScope === "all" ? "Cari di Semua Kotak Masuk..." : "Cari di Kotak Masuk...";
+    input.placeholder = inboxScope === "all" ? "Cari di Semua Kotak Masuk..." : "Cari di Utama...";
   }
   const tag = $("inboxScopeTag");
   if (tag) {
@@ -217,12 +217,15 @@ function syncInboxControlsUI() {
     if (filterNames[inboxChipFilter]) {
       tag.textContent = filterNames[inboxChipFilter];
       tag.classList.add("active");
+      tag.classList.remove("hidden");
     } else if (inboxScope === "all") {
-      tag.textContent = "Semua";
+      tag.textContent = "Semua ✕";
       tag.classList.add("active");
+      tag.classList.remove("hidden");
     } else {
-      tag.textContent = "Email Ini";
+      tag.textContent = "";
       tag.classList.remove("active");
+      tag.classList.add("hidden");
     }
   }
   document.querySelectorAll("#inboxDrawer [data-gd-scope]").forEach((btn) => {
@@ -246,18 +249,48 @@ function syncUnreadIndicators() {
   const menuDot = $("inboxMenuDot");
   if (menuDot) menuDot.classList.toggle("hidden", otherUnread <= 0);
 
+  const totalMsgs = savedInboxes.reduce((sum, x) => sum + (x.msg_count || 0), 0);
+  const activeMsgs = activeBox ? (activeBox.msg_count || 0) : 0;
+  const activeUnread = activeBox ? (activeBox.unread_count || 0) : 0;
+
   const curCnt = $("gdCurrentCnt");
-  if (curCnt) curCnt.textContent = activeBox ? (activeBox.msg_count || 0) : 0;
+  if (curCnt) {
+    if (activeUnread > 0) {
+      curCnt.className = "gd-pill";
+      curCnt.textContent = `${activeUnread} baru`;
+    } else if (activeMsgs > 0) {
+      curCnt.className = "gd-cnt";
+      curCnt.textContent = String(activeMsgs);
+    } else {
+      curCnt.className = "gd-cnt hidden";
+      curCnt.textContent = "";
+    }
+  }
 
   const allBadge = $("gdAllBadge");
   if (allBadge) {
-    const badgeNum = inboxScope === "current" ? otherUnread : totalUnread;
-    allBadge.textContent = `${badgeNum} baru`;
-    allBadge.classList.toggle("hidden", badgeNum <= 0);
+    if (totalUnread > 0) {
+      allBadge.className = "gd-pill";
+      allBadge.textContent = `${totalUnread} baru`;
+    } else if (totalMsgs > 0) {
+      allBadge.className = "gd-cnt";
+      allBadge.textContent = String(totalMsgs);
+    } else {
+      allBadge.className = "gd-cnt hidden";
+      allBadge.textContent = "";
+    }
   }
 
   const gdUnread = $("gdUnreadCnt");
-  if (gdUnread) gdUnread.textContent = totalUnread;
+  if (gdUnread) {
+    if (totalUnread > 0) {
+      gdUnread.className = "gd-pill";
+      gdUnread.textContent = `${totalUnread} baru`;
+    } else {
+      gdUnread.className = "gd-cnt hidden";
+      gdUnread.textContent = "";
+    }
+  }
 
   // Conditional Smart Alert Strip: ONLY shown when viewing Email Ini & another address has unread mail
   const bar = $("otherUnreadBar");
@@ -425,6 +458,18 @@ async function generateEmail() {
 }
 
 function applyInboxChipFilter() {
+  const otpCnt = scopeMessages.filter((m) => Boolean(m.otp_code)).length;
+  const linkCnt = scopeMessages.filter((m) => Boolean(m.magic_link)).length;
+  const gdOtp = $("gdOtpCnt");
+  if (gdOtp) {
+    gdOtp.textContent = otpCnt > 0 ? String(otpCnt) : "";
+    gdOtp.classList.toggle("hidden", otpCnt <= 0);
+  }
+  const gdLink = $("gdLinkCnt");
+  if (gdLink) {
+    gdLink.textContent = linkCnt > 0 ? String(linkCnt) : "";
+    gdLink.classList.toggle("hidden", linkCnt <= 0);
+  }
   currentMessages = scopeMessages.filter((m) => {
     if (inboxChipFilter === "unread") return !m.is_read;
     if (inboxChipFilter === "otp") return Boolean(m.otp_code);
@@ -1087,8 +1132,12 @@ $("inboxScopeTag").addEventListener("click", () => {
     applyInboxChipFilter();
     return;
   }
-  if ($("inboxDrawer").classList.contains("hidden")) openInboxDrawer();
-  else closeInboxDrawer();
+  if (inboxScope !== "current") {
+    inboxScope = "current";
+    syncInboxControlsUI();
+    syncUnreadIndicators();
+    loadMessages();
+  }
 });
 
 $("otherUnreadOpenBtn").addEventListener("click", async (e) => {

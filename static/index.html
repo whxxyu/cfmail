@@ -15,7 +15,7 @@
       if (m) m.setAttribute("content", t === "light" ? "#f4f6fa" : "#000000");
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=oled9" />
+  <link rel="stylesheet" href="/static/app.css?v=oled11" />
 </head>
 <body>
   <div class="os-bg" aria-hidden="true">
@@ -148,8 +148,8 @@
               <svg class="icon" viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
               <span id="inboxMenuDot" class="gs-dot hidden" aria-hidden="true"></span>
             </button>
-            <input id="searchInput" type="search" placeholder="Cari di Kotak Masuk..." />
-            <button type="button" id="inboxScopeTag" class="gs-scope-tag" title="Filter kotak masuk">Email Ini</button>
+            <input id="searchInput" type="search" placeholder="Cari di Utama..." />
+            <button type="button" id="inboxScopeTag" class="gs-scope-tag hidden" title="Reset filter"></button>
           </div>
           <div id="otherUnreadBar" class="smart-pill hidden">
             <div class="smart-pill-l">
@@ -169,7 +169,7 @@
           <button type="button" class="gd-item active" data-gd-scope="current">
             <span class="gd-lbl">
               <svg class="icon" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
-              <span>Kotak Masuk</span>
+              <span>Utama</span>
             </span>
             <span id="gdCurrentCnt" class="gd-cnt">0</span>
           </button>
@@ -194,12 +194,14 @@
               <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
               <span>Kode OTP</span>
             </span>
+            <span id="gdOtpCnt" class="gd-cnt hidden"></span>
           </button>
           <button type="button" class="gd-item" data-gd-filter="link">
             <span class="gd-lbl">
               <svg class="icon" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
               <span>Magic Link</span>
             </span>
+            <span id="gdLinkCnt" class="gd-cnt hidden"></span>
           </button>
         </aside>
         <div id="msgList" class="msg-list"></div>
@@ -231,6 +233,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=oled9"></script>
+  <script src="/static/app.js?v=oled11"></script>
 </body>
 </html>
