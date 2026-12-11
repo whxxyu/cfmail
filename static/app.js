@@ -318,38 +318,81 @@ function syncUnreadIndicators() {
   document.title = totalUnread > 0 ? `(${totalUnread}) CFMail.app` : "CFMail.app — OTP Workspace";
 }
 
-function renderRecentStrip() {
-  const active = $("activeEmail").value.trim();
-  $("addrCount").textContent = savedInboxes.length;
-  syncUnreadIndicators();
-  const row = $("recentRow");
-  const chips = $("recentChips");
-  if (!row || !chips) return;
-  if (!savedInboxes.length) {
-    row.classList.add("hidden");
-    chips.innerHTML = "";
-    return;
-  }
-  row.classList.remove("hidden");
-  const maxChips = window.innerWidth <= 680 ? 3 : 4;
-  let visible = savedInboxes.slice(0, maxChips);
-  if (active && !visible.some((x) => x.email === active)) {
-    const activeItem = savedInboxes.find((x) => x.email === active);
-    if (activeItem) {
-      visible = [...visible.slice(0, Math.max(0, maxChips - 1)), activeItem];
-    }
-  }
-  chips.innerHTML = visible.map((item) => `
+function buildAddressChipHtml(item, active) {
+  return `
     <span class="recent-chip ${item.email === active ? "active" : ""} ${item.unread_count > 0 ? "has-unread" : ""}" data-email="${esc(item.email)}">
       ${item.unread_count > 0 ? '<span class="chip-unread-dot" title="Belum dibaca"></span>' : ""}
-      ${item.pinned ? '<span style="color:var(--star-fg);flex-shrink:0">★</span>' : ""}
       <span>${esc(item.email)}</span>
       ${item.msg_count > 0 ? `<span class="chip-cnt">${item.msg_count}</span>` : ""}
     </span>
-  `).join("");
-  chips.querySelectorAll(".recent-chip").forEach((el) => {
+  `;
+}
+
+function bindAddressChipClicks(container) {
+  if (!container) return;
+  container.querySelectorAll(".recent-chip").forEach((el) => {
     el.addEventListener("click", () => switchEmail(el.dataset.email));
   });
+}
+
+function bindHorizontalWheel(el) {
+  if (!el) return;
+  el.addEventListener("wheel", (e) => {
+    if (el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
+}
+
+function renderRecentStrip() {
+  const active = $("activeEmail").value.trim();
+  const addrCount = $("addrCount");
+  if (addrCount) addrCount.textContent = savedInboxes.length;
+  syncUnreadIndicators();
+
+  const pinnedRow = $("pinnedRow");
+  const pinnedChips = $("pinnedChips");
+  const recentRow = $("recentRow");
+  const recentChips = $("recentChips");
+
+  const pinned = savedInboxes.filter((x) => x.pinned);
+  const regular = savedInboxes.filter((x) => !x.pinned);
+
+  // Row 2: Dedicated Pinned Strip (only visible when >= 1 address is pinned)
+  if (pinnedRow && pinnedChips) {
+    if (pinned.length > 0) {
+      pinnedRow.classList.remove("hidden");
+      pinnedChips.innerHTML = pinned.map((item) => buildAddressChipHtml(item, active)).join("");
+      bindAddressChipClicks(pinnedChips);
+    } else {
+      pinnedRow.classList.add("hidden");
+      pinnedChips.innerHTML = "";
+    }
+  }
+
+  // Row 3: Alamat (N) button + 5 newest non-pinned addresses (smooth horizontal scroll)
+  if (!recentRow || !recentChips) return;
+  if (!savedInboxes.length) {
+    recentRow.classList.add("hidden");
+    recentChips.innerHTML = "";
+    return;
+  }
+  recentRow.classList.remove("hidden");
+  if (!regular.length) {
+    recentChips.innerHTML = `<span class="recent-empty-hint">Semua alamat di-pin</span>`;
+    return;
+  }
+  let visible = regular.slice(0, 5);
+  if (active && !visible.some((x) => x.email === active)) {
+    const activeRegular = regular.find((x) => x.email === active);
+    if (activeRegular) {
+      visible = [...regular.slice(0, 4), activeRegular];
+    }
+  }
+  recentChips.innerHTML = visible.map((item) => buildAddressChipHtml(item, active)).join("");
+  bindAddressChipClicks(recentChips);
 }
 
 async function refreshInboxes() {
@@ -790,6 +833,9 @@ window.delMsg = function(id, btnEl) {
 /* ---------- FLOATING OS MODALS (Domains / API / Monitor) ---------- */
 
 function openModal(title, html) {
+  if (document.activeElement && typeof document.activeElement.blur === "function") {
+    document.activeElement.blur();
+  }
   $("modalTitle").textContent = title;
   $("modalBody").innerHTML = html;
   $("modalOverlay").classList.remove("hidden");
@@ -841,7 +887,6 @@ function openDomainPickerModal() {
   renderRows();
   $("domPickSearch")?.addEventListener("input", renderRows);
   $("domPickManageBtn")?.addEventListener("click", openDomainsModal);
-  if (domainsList.length > 5) $("domPickSearch")?.focus();
 }
 
 async function openAddressesModal() {
@@ -947,7 +992,6 @@ async function openAddressesModal() {
   });
 
   renderModalRows();
-  $("addrSearchInput").focus();
 }
 
 async function openDomainsModal() {
@@ -1139,10 +1183,8 @@ $("mobileBackBtn")?.addEventListener("click", () => $("desk").classList.remove("
 $("openDomainsBtn")?.addEventListener("click", openDomainsModal);
 $("openAddressesBtn")?.addEventListener("click", openAddressesModal);
 $("activeEmail")?.addEventListener("click", openAddressesModal);
-window.addEventListener("resize", () => {
-  clearTimeout(window._cfResizeT);
-  window._cfResizeT = setTimeout(() => { if (savedInboxes.length) renderRecentStrip(); }, 120);
-});
+bindHorizontalWheel($("pinnedChips"));
+bindHorizontalWheel($("recentChips"));
 $("openRetentionBtn").addEventListener("click", openRetentionModal);
 $("openApiBtn").addEventListener("click", openApiModal);
 $("openStatsBtn").addEventListener("click", openStatsModal);
