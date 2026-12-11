@@ -8,7 +8,10 @@ let domainsList = [];
 let savedInboxes = [];
 let selectedDomain = "";
 let retentionHours = 24;
+let scopeMessages = [];
 let currentMessages = [];
+let inboxScope = "current";
+let inboxChipFilter = "all";
 let selectedId = null;
 let viewTab = "text";
 let showRemoteImagesForId = null;
@@ -179,6 +182,9 @@ window.pickDomain = async function(d) {
   selectedDomain = d;
   localStorage.removeItem("cfmail_active_email");
   syncActiveAddressUI("");
+  inboxScope = "current";
+  inboxChipFilter = "all";
+  syncInboxControlsUI();
   selectedId = null;
   $("desk").classList.remove("mobile-detail");
   renderDomainControls();
@@ -187,14 +193,44 @@ window.pickDomain = async function(d) {
   await loadMessages();
 };
 
+function syncInboxControlsUI() {
+  const curBtn = $("scopeCurrentBtn");
+  const allBtn = $("scopeAllBtn");
+  if (curBtn && allBtn) {
+    const isCur = inboxScope === "current";
+    curBtn.classList.toggle("active", isCur);
+    curBtn.setAttribute("aria-selected", String(isCur));
+    allBtn.classList.toggle("active", !isCur);
+    allBtn.setAttribute("aria-selected", String(!isCur));
+  }
+  document.querySelectorAll("#inboxFilterChips .inbox-chip").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.filter === inboxChipFilter);
+  });
+}
+
 function syncUnreadIndicators() {
+  const active = $("activeEmail").value.trim();
   const totalUnread = savedInboxes.reduce((sum, x) => sum + (x.unread_count || 0), 0);
+  const otherUnread = savedInboxes.reduce((sum, x) => sum + (x.email !== active ? (x.unread_count || 0) : 0), 0);
+  const activeBox = savedInboxes.find((x) => x.email === active);
+
   const dot = $("addrUnreadDot");
   if (dot) dot.classList.toggle("hidden", totalUnread <= 0);
-  const unreadOpt = $("filterMode")?.querySelector('option[value="unread"]');
-  if (unreadOpt) {
-    unreadOpt.textContent = totalUnread > 0 ? `Belum Dibaca (${totalUnread})` : "Belum Dibaca";
+
+  const curCnt = $("scopeCurrentCnt");
+  if (curCnt) {
+    const n = activeBox ? (activeBox.msg_count || 0) : 0;
+    curCnt.textContent = n;
+    curCnt.classList.toggle("hidden", !active || n <= 0);
   }
+
+  const allBadge = $("scopeAllBadge");
+  if (allBadge) {
+    const badgeNum = inboxScope === "current" ? otherUnread : totalUnread;
+    allBadge.textContent = `${badgeNum} baru`;
+    allBadge.classList.toggle("hidden", badgeNum <= 0);
+  }
+
   document.title = totalUnread > 0 ? `(${totalUnread}) CFMail.app` : "CFMail.app — OTP Workspace";
 }
 
@@ -235,6 +271,9 @@ window.switchEmail = async function(email) {
   }
   syncActiveAddressUI(email);
   localStorage.setItem("cfmail_active_email", email);
+  inboxScope = "current";
+  inboxChipFilter = "all";
+  syncInboxControlsUI();
   renderRecentStrip();
   $("desk").classList.remove("mobile-detail");
   await loadMessages();
@@ -281,10 +320,9 @@ function connectSSE() {
 async function initApp() {
   $("loginView").classList.add("hidden");
   $("appView").classList.remove("hidden");
-  const savedFilter = localStorage.getItem("cfmail_filter_mode") || "all";
-  if (["all", "unread", "current"].includes(savedFilter)) {
-    $("filterMode").value = savedFilter;
-  }
+  inboxScope = "current";
+  inboxChipFilter = "all";
+  syncInboxControlsUI();
   await Promise.all([refreshDomains(), refreshInboxes(), refreshSettings()]);
 
   const saved = (localStorage.getItem("cfmail_active_email") || localStorage.getItem("cfmail_active_email"));
@@ -322,25 +360,49 @@ async function generateEmail() {
   });
   syncActiveAddressUI(data.email);
   localStorage.setItem("cfmail_active_email", data.email);
+  inboxScope = "current";
+  inboxChipFilter = "all";
+  syncInboxControlsUI();
   await refreshInboxes();
   $("desk").classList.remove("mobile-detail");
   await loadMessages();
   showToast(`Generated: ${data.email}`);
 }
 
+function applyInboxChipFilter() {
+  const unreadInScope = scopeMessages.filter((m) => !m.is_read).length;
+  const chipUnread = $("chipUnreadCnt");
+  if (chipUnread) {
+    chipUnread.textContent = unreadInScope > 0 ? ` (${unreadInScope})` : "";
+    chipUnread.classList.toggle("hidden", unreadInScope <= 0);
+  }
+  currentMessages = scopeMessages.filter((m) => {
+    if (inboxChipFilter === "unread") return !m.is_read;
+    if (inboxChipFilter === "otp") return Boolean(m.otp_code);
+    if (inboxChipFilter === "link") return Boolean(m.magic_link);
+    return true;
+  });
+  renderMessageList();
+}
+
 function renderMessageList() {
   $("msgCount").textContent = currentMessages.length;
 
   const list = $("msgList");
-  const mode = $("filterMode").value;
   const activeEmail = $("activeEmail").value.trim();
-  if (mode === "current" && !activeEmail) {
-    list.innerHTML = `<div class="empty-state"><div>Domain <span class="mono" style="color:var(--accent-fg)">@${esc(selectedDomain)}</span> dipilih.</div><div style="font-size:12px">Klik <b>Generate</b> untuk membuat alamat baru, atau pilih dari <b>Alamat</b>.</div></div>`;
+  if (inboxScope === "current" && !activeEmail) {
+    list.innerHTML = `<div class="empty-state"><div>Domain <span class="mono" style="color:var(--accent-fg)">@${esc(selectedDomain)}</span> dipilih.</div><div style="font-size:12px">Klik <b>Generate</b> untuk membuat alamat baru, atau buka <b>Semua Kotak Masuk</b>.</div></div>`;
     return;
   }
   if (!currentMessages.length) {
-    if (mode === "unread") {
-      list.innerHTML = `<div class="empty-state"><div>Semua email sudah dibaca.</div><div style="font-size:12px">Email baru yang masuk akan muncul otomatis di sini secara real-time.</div></div>`;
+    const emptyMap = {
+      unread: ["Semua email sudah dibaca.", "Email baru yang masuk akan muncul otomatis di sini secara real-time."],
+      otp: ["Belum ada email kode OTP.", "Email berisi kode verifikasi otomatis ditandai dan muncul di filter ini."],
+      link: ["Belum ada email Magic Link.", "Email berisi tautan login/verifikasi otomatis muncul di filter ini."],
+    };
+    if (emptyMap[inboxChipFilter]) {
+      const [h, sub] = emptyMap[inboxChipFilter];
+      list.innerHTML = `<div class="empty-state"><div>${h}</div><div style="font-size:12px">${sub}</div></div>`;
       return;
     }
     list.innerHTML = `<div class="empty-state"><div>Belum ada email masuk.</div><div style="font-size:12px">Kirim OTP atau link ke alamat di Cloudflare Mail.app, email muncul otomatis real-time.</div></div>`;
@@ -369,24 +431,22 @@ function renderMessageList() {
 
 async function loadMessages() {
   const params = new URLSearchParams();
-  const mode = $("filterMode").value;
+  params.set("limit", "100");
   const email = $("activeEmail").value.trim();
   const q = $("searchInput").value.trim();
-  if (mode === "current") {
+  if (inboxScope === "current") {
     if (!email) {
-      currentMessages = [];
-      renderMessageList();
+      scopeMessages = [];
+      applyInboxChipFilter();
       return;
     }
     params.set("to", email);
-  } else if (mode === "unread") {
-    params.set("unread", "true");
   }
   if (q) params.set("q", q);
 
   const data = await api("/api/messages?" + params.toString());
-  currentMessages = data.messages || [];
-  renderMessageList();
+  scopeMessages = data.messages || [];
+  applyInboxChipFilter();
 }
 
 function renderEmptyDetail() {
@@ -964,9 +1024,26 @@ $("loginForm").addEventListener("submit", async (e) => {
 $("genBtn").addEventListener("click", generateEmail);
 $("copyEmailBtn").addEventListener("click", () => copyText($("activeEmail").value, "Email", $("copyEmailBtn")));
 $("refreshBtn").addEventListener("click", () => { loadMessages(); showToast("Diperbarui"); });
-$("filterMode").addEventListener("change", () => {
-  localStorage.setItem("cfmail_filter_mode", $("filterMode").value);
+$("scopeCurrentBtn").addEventListener("click", () => {
+  if (inboxScope === "current") return;
+  inboxScope = "current";
+  syncInboxControlsUI();
+  syncUnreadIndicators();
   loadMessages();
+});
+$("scopeAllBtn").addEventListener("click", () => {
+  if (inboxScope === "all") return;
+  inboxScope = "all";
+  syncInboxControlsUI();
+  syncUnreadIndicators();
+  loadMessages();
+});
+document.querySelectorAll("#inboxFilterChips .inbox-chip").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    inboxChipFilter = btn.dataset.filter || "all";
+    syncInboxControlsUI();
+    applyInboxChipFilter();
+  });
 });
 $("searchInput").addEventListener("input", () => {
   clearTimeout($("searchInput")._t);

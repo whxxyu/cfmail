@@ -15,7 +15,7 @@
       if (m) m.setAttribute("content", t === "light" ? "#f4f6fa" : "#000000");
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=oled7" />
+  <link rel="stylesheet" href="/static/app.css?v=oled8" />
 </head>
 <body>
   <div class="os-bg" aria-hidden="true">
@@ -142,16 +142,27 @@
           <span class="os-wtitle">Inbox.app (<span id="msgCount">0</span>)</span>
           <span class="os-wspacer"></span>
         </div>
-        <div class="inbox-toolbar">
+        <div class="inbox-controls">
+          <div class="inbox-scope" role="tablist" aria-label="Scope kotak masuk">
+            <button type="button" id="scopeCurrentBtn" class="scope-btn active" role="tab" aria-selected="true" data-scope="current">
+              <span>Kotak Masuk</span>
+              <span id="scopeCurrentCnt" class="scope-cnt hidden">0</span>
+            </button>
+            <button type="button" id="scopeAllBtn" class="scope-btn" role="tab" aria-selected="false" data-scope="all">
+              <span>Semua Kotak Masuk</span>
+              <span id="scopeAllBadge" class="scope-new hidden">0 baru</span>
+            </button>
+          </div>
           <div class="search-wrap">
             <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input id="searchInput" type="search" placeholder="Cari email / OTP..." />
+            <input id="searchInput" type="search" placeholder="Cari email, pengirim, atau OTP..." />
           </div>
-          <select id="filterMode" class="os-select filter-select" aria-label="Filter inbox">
-            <option value="all">Terbaru</option>
-            <option value="unread">Belum Dibaca</option>
-            <option value="current">Email Ini</option>
-          </select>
+          <div id="inboxFilterChips" class="inbox-chips" role="group" aria-label="Filter email">
+            <button type="button" class="inbox-chip active" data-filter="all">Semua</button>
+            <button type="button" class="inbox-chip" data-filter="unread">Belum Dibaca<span id="chipUnreadCnt" class="chip-meta hidden"></span></button>
+            <button type="button" class="inbox-chip" data-filter="otp">OTP</button>
+            <button type="button" class="inbox-chip" data-filter="link">Link</button>
+          </div>
         </div>
         <div id="msgList" class="msg-list"></div>
       </section>
@@ -182,6 +193,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=oled7"></script>
+  <script src="/static/app.js?v=oled8"></script>
 </body>
 </html>
