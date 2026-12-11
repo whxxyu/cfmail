@@ -460,7 +460,7 @@ input:focus, select:focus { outline: none; }
 .forge-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .active-addr-wrap {
   display: flex; align-items: center; gap: 8px;
-  flex: 1 1 300px; min-width: 0;
+  flex: 999 1 320px; min-width: 0;
   background: var(--well-bg); border: 1px solid var(--border);
   border-radius: 10px; padding: 4px 5px 4px 13px;
 }
@@ -469,9 +469,18 @@ input:focus, select:focus { outline: none; }
   font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--text);
   cursor: pointer;
 }
-.forge-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.prefix-input { width: 148px; }
-.domain-pills { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+.forge-controls {
+  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+  flex: 1 1 auto; min-width: 0; max-width: 100%;
+}
+.prefix-input { width: 148px; flex-shrink: 0; }
+.domain-pills {
+  display: inline-flex; gap: 5px; flex-wrap: nowrap;
+  overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  min-width: 0;
+}
+.domain-pills::-webkit-scrollbar { display: none; }
+.gen-btn { margin-left: auto; }
 .dom-pill {
   font-family: var(--mono); font-size: 11.5px; padding: 6px 11px; border-radius: 8px;
   border: 1px solid var(--border-soft); background: var(--ctrl-bg);
@@ -756,10 +765,10 @@ iframe.body-iframe {
   .forge-row { flex-direction: column; align-items: stretch; gap: 8px; }
   .active-addr-wrap { flex: none; width: 100%; padding: 4px 5px 4px 12px; }
   .copy-addr-btn { padding: 7px 11px; }
-  .forge-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px; width: 100%; }
+  .forge-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px; width: 100%; flex: none; }
   .prefix-input { width: 100%; min-width: 0; }
   #domainSelect { max-width: 136px; }
-  .gen-btn { padding: 8px 12px; }
+  .gen-btn { padding: 8px 12px; margin-left: 0; }
 
   .os-desk.mobile-detail .win-inbox { display: none; }
   .os-desk:not(.mobile-detail) .win-viewer { display: none; }

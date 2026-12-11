@@ -759,7 +759,6 @@ $("domainSelect").addEventListener("change", (e) => {
 });
 $("mobileBackBtn").addEventListener("click", () => $("desk").classList.remove("mobile-detail"));
 $("openDomainsBtn").addEventListener("click", openDomainsModal);
-$("addDomainQuickBtn").addEventListener("click", openDomainsModal);
 $("openAddressesBtn").addEventListener("click", openAddressesModal);
 $("activeEmail").addEventListener("click", openAddressesModal);
 $("openRetentionBtn").addEventListener("click", openRetentionModal);
