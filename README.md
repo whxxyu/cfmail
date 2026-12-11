@@ -18,20 +18,20 @@
 
 ## Preview
 
-### Desktop Workspace — Apple Liquid Glass (Dark & Light)
+### Desktop Workspace — OLED Cyber Cobalt & Daylight Cobalt
 <p align="center">
-  <img src="docs/desktop.png" alt="CFMail.app Desktop — Liquid Obsidian Dark" width="100%" />
+  <img src="docs/desktop.png" alt="CFMail.app Desktop — OLED Cyber Cobalt (Dark)" width="100%" />
 </p>
 <p align="center">
-  <img src="docs/desktop-light.png" alt="CFMail.app Desktop — Liquid Pearl Light" width="100%" />
+  <img src="docs/desktop-light.png" alt="CFMail.app Desktop — Daylight Cobalt (Light)" width="100%" />
 </p>
 
 ### Mobile Responsive (Android & iOS — Dark & Light)
 <p align="center">
   <table>
     <tr>
-      <td align="center"><b>Liquid Obsidian Dark — Inbox</b></td>
-      <td align="center"><b>Liquid Pearl Light — OTP Viewer</b></td>
+      <td align="center"><b>OLED Cyber Cobalt — Inbox</b></td>
+      <td align="center"><b>Daylight Cobalt — OTP Viewer</b></td>
     </tr>
     <tr>
       <td><img src="docs/mobile-inbox.png" alt="CFMail.app Mobile Dark Inbox" width="320" /></td>
@@ -57,7 +57,7 @@ Most self-hosted temporary email setups require opening inbound **port 25**, man
 | **Real-Time Delivery** | Instant browser push via **Server-Sent Events** (`GET /api/events`) and zero-latency script automation via `asyncio.Event` long-polling (`GET /api/otp?wait=30`). |
 | **Smart OTP Extraction** | Automatically extracts 4–8 digit verification codes (filtering out false-positive years) and clickable verification links from plain text and HTML emails. |
 | **Per-Address Retention** | Dynamic retention presets (`1 Day`, `1 Week`, `1 Month`) stored in SQLite; each address maintains its own independent expiry while **Pinned (`★`)** addresses stay permanent. |
-| **Apple Liquid Glass UI** | Dual-theme **Liquid Obsidian Dark** & **Liquid Pearl Light** with optical `blur(36px) saturate(185%)`, prismatic specular rims, and living mesh aurora. |
+| **OLED Cyber Cobalt UI** | High-contrast pitch-black **OLED Cyber Cobalt** dark mode paired with pure-white **Daylight Cobalt** light mode, crisp hairline borders, and instant theme toggle. |
 | **Dynamic Domain Manager** | Add or remove domains live from `DomainManager.app` with 1-click Cloudflare Email Routing, MX/SPF DNS, and Catch-All Worker auto-provisioning. |
 
 ---

@@ -734,7 +734,7 @@ function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", t);
   localStorage.setItem("cfmail_theme", t);
   const meta = $("metaThemeColor");
-  if (meta) meta.setAttribute("content", t === "light" ? "#eef3fb" : "#050814");
+  if (meta) meta.setAttribute("content", t === "light" ? "#f4f6fa" : "#000000");
   const sun = $("themeIconSun");
   const moon = $("themeIconMoon");
   if (sun && moon) {
@@ -747,7 +747,7 @@ $("themeToggleBtn").addEventListener("click", () => {
   const cur = document.documentElement.getAttribute("data-theme") || "dark";
   const next = cur === "dark" ? "light" : "dark";
   applyTheme(next);
-  showToast(next === "light" ? "Liquid Pearl Light" : "Liquid Obsidian Dark");
+  showToast(next === "light" ? "Daylight Cobalt" : "OLED Cyber Cobalt");
 });
 
 applyTheme(localStorage.getItem("cfmail_theme") || "dark");
