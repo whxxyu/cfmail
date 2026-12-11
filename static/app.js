@@ -393,18 +393,24 @@ function renderLinkifiedText(container, text) {
 }
 
 function buildHtmlSrcdoc(rawHtml, loadExternal) {
-  let bodyHtml = rawHtml || "";
-  if (loadExternal && bodyHtml.includes("data-cfmail-src=")) {
-    const doc = new DOMParser().parseFromString(bodyHtml, "text/html");
+  let headExtra = "";
+  const doc = new DOMParser().parseFromString(rawHtml || "", "text/html");
+  if (loadExternal) {
     doc.querySelectorAll("img[data-cfmail-src]").forEach((img) => {
       const realSrc = img.getAttribute("data-cfmail-src") || "";
       if (/^https?:\/\//i.test(realSrc)) {
         img.setAttribute("src", realSrc);
       }
     });
-    bodyHtml = doc.body.innerHTML;
   }
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><base target="_blank"><style>body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;font-size:14px;line-height:1.58;color:#0f172a;background:#fff;word-wrap:break-word;}img{max-width:100%;height:auto;}a{color:#2563eb;}</style></head><body>${bodyHtml}</body></html>`;
+  doc.querySelectorAll("style").forEach((st) => {
+    headExtra += `<style>${st.textContent || ""}</style>`;
+    st.remove();
+  });
+  const bodyHtml = doc.body.innerHTML;
+  const baseCss = `html,body{margin:0;padding:0;background:#ffffff;color:#0f172a;}body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.58;}a{color:#2563eb;}`;
+  const guardCss = `*{box-sizing:border-box;max-width:100%;}html,body{overflow-x:hidden!important;overflow-wrap:break-word;word-break:break-word;}table{max-width:100%!important;border-collapse:collapse;}td,th{word-break:break-word;}img{max-width:100%!important;height:auto!important;}img:where(:not([width]):not([style*="width"]):not([class])){max-width:min(100%,240px)!important;max-height:160px!important;width:auto!important;height:auto!important;}img[src*="favicon" i],img[src*="icon" i],img[data-cfmail-src*="favicon" i],img[data-cfmail-src*="icon" i]{max-width:56px!important;max-height:56px!important;width:auto!important;height:auto!important;}`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><base target="_blank"><style>${baseCss}</style>${headExtra}<style>${guardCss}</style></head><body>${bodyHtml}</body></html>`;
 }
 
 window.selectMsg = async function(id) {

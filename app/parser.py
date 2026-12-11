@@ -1,4 +1,4 @@
-"""MIME email parser, HTML sanitizer, OTP/magic-link extractor, and Pixel Guard for CFMail."""
+"""MIME email parser, HTML/CSS sanitizer, OTP/magic-link extractor, and Pixel Guard for CFMail."""
 
 from __future__ import annotations
 
@@ -17,9 +17,18 @@ import nh3
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _STYLE_SCRIPT_RE = re.compile(r"<(script|style)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
+_STYLE_BLOCK_RE = re.compile(r"<style\b[^>]*>(.*?)</style>", re.IGNORECASE | re.DOTALL)
 _WHITESPACE_RE = re.compile(r"[ \t]+")
 _IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 _ATTR_RE = re.compile(r"""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
+
+_CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_CSS_DANGEROUS_AT_RE = re.compile(r"@(?:import|charset|namespace)\b[^;]*;?", re.IGNORECASE)
+_CSS_DANGEROUS_VAL_RE = re.compile(
+    r"(?:url\s*\(|expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding|@import)",
+    re.IGNORECASE,
+)
+_CSS_FIXED_POS_RE = re.compile(r"position\s*:\s*fixed\b", re.IGNORECASE)
 
 _KEYWORD_OTP_RE = re.compile(
     r"(?:otp|kode|code|pin|passcode|verif(?:ication|ikasi)|token|security\s+code|konfirmasi)"
@@ -33,25 +42,62 @@ _URL_RE = re.compile(r"https?://[^\s<>\"'\)\]]+", re.IGNORECASE)
 
 _MAX_MIME_PARTS = 50
 _MAX_INLINE_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB total inline/attached images per email
+_MAX_STYLE_BYTES = 32 * 1024
 _ALLOWED_INLINE_IMG_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 _TRANSPARENT_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 
+_COMMON_ATTRS = {"class", "style", "align", "valign", "bgcolor", "width", "height", "dir"}
 _ALLOWED_TAGS = {
-    "a", "abbr", "b", "blockquote", "br", "code", "div", "em", "h1", "h2", "h3",
-    "h4", "hr", "i", "img", "li", "ol", "p", "pre", "span", "strong", "table",
-    "tbody", "td", "th", "thead", "tr", "u", "ul",
+    "a", "abbr", "article", "b", "blockquote", "br", "center", "code", "div", "em",
+    "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "i", "img", "li",
+    "main", "ol", "p", "pre", "section", "small", "span", "strong", "sub", "sup",
+    "table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul",
 }
 _ALLOWED_ATTRS = {
-    "a": {"href", "title"},
-    "img": {"alt", "src", "data-cfmail-src", "width", "height"},
-    "td": {"colspan", "rowspan"},
-    "th": {"colspan", "rowspan"},
+    "a": _COMMON_ATTRS | {"href", "title"},
+    "img": _COMMON_ATTRS | {"alt", "src", "data-cfmail-src", "border"},
+    "table": _COMMON_ATTRS | {"cellpadding", "cellspacing", "border", "role"},
+    "tr": _COMMON_ATTRS,
+    "td": _COMMON_ATTRS | {"colspan", "rowspan"},
+    "th": _COMMON_ATTRS | {"colspan", "rowspan"},
+    "div": _COMMON_ATTRS,
+    "p": _COMMON_ATTRS,
+    "span": _COMMON_ATTRS,
+    "h1": _COMMON_ATTRS,
+    "h2": _COMMON_ATTRS,
+    "h3": _COMMON_ATTRS,
+    "h4": _COMMON_ATTRS,
+    "h5": _COMMON_ATTRS,
+    "h6": _COMMON_ATTRS,
+    "ul": _COMMON_ATTRS,
+    "ol": _COMMON_ATTRS,
+    "li": _COMMON_ATTRS,
+    "blockquote": _COMMON_ATTRS,
+    "pre": _COMMON_ATTRS,
+    "code": _COMMON_ATTRS,
+    "hr": _COMMON_ATTRS,
+    "center": _COMMON_ATTRS,
+    "header": _COMMON_ATTRS,
+    "footer": _COMMON_ATTRS,
+    "section": _COMMON_ATTRS,
+    "article": _COMMON_ATTRS,
+    "main": _COMMON_ATTRS,
+    "strong": _COMMON_ATTRS,
+    "b": _COMMON_ATTRS,
+    "em": _COMMON_ATTRS,
+    "i": _COMMON_ATTRS,
+    "small": _COMMON_ATTRS,
 }
 
 _ASSET_EXT_RE = re.compile(
-    r"\.(?:png|jpe?g|gif|svg|webp|ico|bmp|css|js|mjs|woff2?|ttf|eot|pdf|zip|mp4|mp3)(?:$|\?)",
+    r"\.(?:png|jpe?g|gif|svg|webp|ico|bmp|css|js|mjs|woff2?|ttf|eot|pdf|zip|mp4|mp3|dtd|xsd|xml)(?:$|\?)",
     re.IGNORECASE,
 )
+_BOILERPLATE_HOSTS = {
+    "w3.org", "www.w3.org",
+    "schemas.microsoft.com", "schemas.openxmlformats.org", "purl.org",
+    "ns.adobe.com",
+}
 _TRACKER_URL_RE = re.compile(
     r"(?:/open(?:\.gif|\.png|\.php)?|/pixel|/beacon|/wf/open|/track/open|/o\.gif|/1x1\b|mailtrack)",
     re.IGNORECASE,
@@ -99,6 +145,38 @@ class ParsedEmail:
     links: list[str]
 
 
+def _sanitize_inline_style(style_val: str) -> str | None:
+    """Keep safe inline CSS declarations while stripping url(), expression(), and fixed overlays."""
+    cleaned = _CSS_COMMENT_RE.sub("", style_val or "").strip()
+    if not cleaned:
+        return None
+    safe_decls: list[str] = []
+    for decl in cleaned.split(";"):
+        part = decl.strip()
+        if not part or ":" not in part:
+            continue
+        if _CSS_DANGEROUS_VAL_RE.search(part) or _CSS_FIXED_POS_RE.search(part):
+            continue
+        safe_decls.append(part)
+    return "; ".join(safe_decls) if safe_decls else None
+
+
+def _sanitize_css_block(css_text: str) -> str:
+    """Strip external url() fetches, @import, script tricks, and fixed overlays from <style> blocks."""
+    cleaned = _CSS_COMMENT_RE.sub("", css_text or "")
+    cleaned = cleaned.replace("<", "").replace(">", "")
+    cleaned = _CSS_DANGEROUS_AT_RE.sub("", cleaned)
+    # Remove any single declaration containing url(...), expression(...), etc.
+    cleaned = re.sub(
+        r"[a-zA-Z-]+\s*:\s*[^;{}]*(?:url\s*\(|expression\s*\(|javascript:|vbscript:|behavior|-moz-binding)[^;{}]*;?",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = _CSS_FIXED_POS_RE.sub("position: relative", cleaned)
+    return cleaned.strip()[:_MAX_STYLE_BYTES]
+
+
 def _is_tracking_pixel(src: str, width: str | None, height: str | None) -> bool:
     """Detect 1x1 or explicit open-tracking pixel images that must stay permanently blocked."""
     for dim in (width, height):
@@ -118,7 +196,11 @@ def _rewrite_img_tags(sanitized_html: str) -> str:
         attrs: dict[str, str] = {}
         for am in _ATTR_RE.finditer(tag):
             key = am.group(1).lower()
-            val = html.unescape(am.group(2) if am.group(2) is not None else (am.group(3) if am.group(3) is not None else (am.group(4) or "")))
+            val = html.unescape(
+                am.group(2)
+                if am.group(2) is not None
+                else (am.group(3) if am.group(3) is not None else (am.group(4) or ""))
+            )
             attrs[key] = val
 
         src = attrs.get("src", "").strip()
@@ -144,15 +226,31 @@ def _rewrite_img_tags(sanitized_html: str) -> str:
 
 
 def _sanitize_html(raw_html: str) -> str:
-    """Sanitize HTML with nh3 and enforce Pixel Guard on external images."""
+    """Sanitize HTML with nh3, preserve safe email CSS, and enforce Pixel Guard on external images."""
+    style_blocks: list[str] = []
+    for sm in _STYLE_BLOCK_RE.finditer(raw_html):
+        safe_css = _sanitize_css_block(sm.group(1))
+        if safe_css:
+            style_blocks.append(safe_css)
+
+    def _filter_attr(tag: str, attr: str, value: str) -> str | None:
+        if attr == "style":
+            return _sanitize_inline_style(value)
+        return value
+
     cleaned = nh3.clean(
         raw_html,
         tags=_ALLOWED_TAGS,
         attributes=_ALLOWED_ATTRS,
+        attribute_filter=_filter_attr,
         url_schemes={"http", "https", "mailto", "data"},
         link_rel="noopener noreferrer nofollow",
     )
-    return _rewrite_img_tags(cleaned)
+    cleaned = _rewrite_img_tags(cleaned)
+    if style_blocks:
+        merged_css = "\n".join(style_blocks)[:_MAX_STYLE_BYTES]
+        cleaned = f"<style>{merged_css}</style>\n{cleaned}"
+    return cleaned
 
 
 def _html_to_text(raw_html: str) -> str:
@@ -190,8 +288,22 @@ def extract_otp(subject: str, text_body: str, html_body: str) -> str | None:
     return None
 
 
+def _is_non_clickable_link(url: str) -> bool:
+    """Filter out XML/XHTML DOCTYPE namespaces and image/static asset URLs from clickable link lists."""
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return True
+    host = parsed.netloc.lower().split(":")[0]
+    if not host or host in _BOILERPLATE_HOSTS or any(host.endswith(f".{h}") for h in _BOILERPLATE_HOSTS):
+        return True
+    if _ASSET_EXT_RE.search(parsed.path or ""):
+        return True
+    return False
+
+
 def clean_link_list(links: list[str]) -> list[str]:
-    """Unescape HTML entities, strip trailing punctuation, and deduplicate links."""
+    """Unescape HTML entities, strip boilerplate/asset URLs, and deduplicate links."""
     seen: set[str] = set()
     cleaned_list: list[str] = []
     for raw in links:
@@ -199,6 +311,8 @@ def clean_link_list(links: list[str]) -> list[str]:
             continue
         url = html.unescape(raw).strip().rstrip(".,;:!?")
         if not url.lower().startswith(("http://", "https://")):
+            continue
+        if _is_non_clickable_link(url):
             continue
         if url not in seen:
             seen.add(url)

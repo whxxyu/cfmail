@@ -125,6 +125,35 @@ class TestCFMail(unittest.TestCase):
         # Real content image blocked by default but preserved in data-cfmail-src for 1-tap toggle
         self.assertIn('data-cfmail-src="https://cdn.service.example/banner.png"', parsed.html_body)
 
+    def test_html_css_preserved_safely_and_boilerplate_links_filtered(self):
+        raw = (
+            b"From: App <app@service.example>\r\n"
+            b"To: alex@mail.example.com\r\n"
+            b"Subject: Your login link\r\n"
+            b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+            b'<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" '
+            b'"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">\r\n'
+            b'<html xmlns="http://www.w3.org/1999/xhtml"><head><style>'
+            b".logo { width: 64px; height: 64px; background-image: url(https://evil.tracker/css.gif); }"
+            b"@import url('https://evil.tracker/a.css');"
+            b"</style></head><body>"
+            b'<img class="logo" style="width: 64px; background: url(https://evil.tracker/inline.gif)" '
+            b'src="https://service.example/assets/favicon.png">'
+            b'<a href="https://service.example/auth/session/alex?signature=abc12345">Log in</a>'
+            b"</body></html>\r\n"
+        )
+        parsed = parse_raw_email(raw)
+        # Safe CSS sizing preserved, malicious CSS url()/@import stripped
+        self.assertIn(".logo", parsed.html_body)
+        self.assertIn("width: 64px", parsed.html_body)
+        self.assertNotIn("evil.tracker", parsed.html_body)
+        self.assertNotIn("@import", parsed.html_body)
+        # DOCTYPE w3.org & favicon.png excluded from clickable links
+        self.assertEqual(
+            parsed.links,
+            ["https://service.example/auth/session/alex?signature=abc12345"],
+        )
+
     def test_indonesian_connector_otp_with_year(self):
         raw = (
             b"From: no-reply@app.example\r\n"
