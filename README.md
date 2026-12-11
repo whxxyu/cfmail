@@ -184,8 +184,8 @@ cfmail/
 │   └── cloudflare.py     # Cloudflare Email Routing API automation
 ├── static/
 │   ├── index.html        # Semantic OS-window Web UI shell
-│   ├── app.css           # Responsive Nocturnal Sapphire & Pearl Glass theme
-│   └── app.js            # Real-time SSE client, Addresses/Domains/Retention/API modals
+│   ├── app.css           # Responsive OLED Cyber Cobalt (Dark) & Daylight Cobalt (Light) theme
+│   └── app.js            # Real-time SSE client, OTP/Magic Link viewer, Addresses/Domains/Retention/API modals
 ├── worker/
 │   └── cfmail-ingest.js  # Cloudflare Email Worker with HMAC-SHA256 & retry backoff
 ├── deploy/               # Production Nginx & systemd unit templates
@@ -194,6 +194,7 @@ cfmail/
 │   └── test_cfmail.py    # Unit test suite
 ├── .github/workflows/
 │   └── ci.yml            # GitHub Actions CI (Python unit tests + JS syntax check)
+├── AGENTS.md             # AI agent operating runbook, API workflows, and engineering invariants
 ├── .env.example
 ├── requirements.txt
 └── LICENSE
