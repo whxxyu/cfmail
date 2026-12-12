@@ -15,7 +15,7 @@
       if (m) m.setAttribute("content", t === "light" ? "#f4f6fa" : "#000000");
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=oled17" />
+  <link rel="stylesheet" href="/static/app.css?v=oled18" />
 </head>
 <body>
   <div class="os-bg" aria-hidden="true">
@@ -156,6 +156,9 @@
             </button>
             <input id="searchInput" type="search" placeholder="Cari di Utama..." />
             <button type="button" id="inboxScopeTag" class="gs-scope-tag hidden" title="Reset filter"></button>
+            <button type="button" id="markAllReadBtn" class="gs-readall-btn hidden" title="Tandai semua telah dibaca" aria-label="Tandai semua telah dibaca">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg>
+            </button>
           </div>
           <div id="otherUnreadBar" class="smart-pill hidden">
             <div class="smart-pill-l">
@@ -209,6 +212,14 @@
             </span>
             <span id="gdLinkCnt" class="gd-cnt hidden"></span>
           </button>
+          <div id="gdReadAllSep" class="gd-sep hidden"></div>
+          <button type="button" id="gdMarkAllReadBtn" class="gd-item gd-action hidden">
+            <span class="gd-lbl">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg>
+              <span>Tandai semua dibaca</span>
+            </span>
+            <span id="gdReadAllCnt" class="gd-cnt"></span>
+          </button>
         </aside>
         <div id="msgList" class="msg-list"></div>
       </section>
@@ -239,6 +250,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=oled17"></script>
+  <script src="/static/app.js?v=oled18"></script>
 </body>
 </html>

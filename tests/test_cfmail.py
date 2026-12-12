@@ -4,7 +4,9 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from app import cloudflare as cf_mod
 from app.crypto import decrypt_value, encrypt_value
 from app.db import (
     add_domain,
@@ -20,6 +22,7 @@ from app.db import (
     list_domains,
     list_inboxes,
     list_messages,
+    mark_messages_read,
     set_inbox_pinned,
     set_retention_hours,
     upsert_inbox,
@@ -258,6 +261,58 @@ class TestCFMail(unittest.TestCase):
             unread = list_messages(db_path, b"", unread_only=True)
             self.assertEqual(len(unread), 1)
             self.assertEqual(unread[0]["recipient"], "two@mail.example.com")
+
+    def test_mark_messages_read_scoped_and_all(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "test.db")
+            init_db(db_path, ("mail.example.com", "otp.example.org"), default_retention_hours=24)
+            for idx, rcpt in enumerate(
+                ("one@mail.example.com", "one@mail.example.com", "two@otp.example.org"),
+                start=1,
+            ):
+                p = parse_raw_email(
+                    f"From: s@example.com\r\nTo: {rcpt}\r\nSubject: Msg {idx}\r\nMessage-ID: <mr-{idx}@ex>\r\n\r\nCode 10000{idx}".encode()
+                )
+                insert_message(db_path, p, 24, b"")
+
+            self.assertEqual(len(list_messages(db_path, b"", unread_only=True)), 3)
+            self.assertEqual(mark_messages_read(db_path, recipient="one@mail.example.com"), 2)
+            self.assertEqual(len(list_messages(db_path, b"", unread_only=True)), 1)
+            self.assertEqual(mark_messages_read(db_path), 1)
+            self.assertEqual(len(list_messages(db_path, b"", unread_only=True)), 0)
+            self.assertEqual(mark_messages_read(db_path), 0)
+
+    def test_cloudflare_auto_scan_active_zones(self):
+        pages = [
+            {
+                "success": True,
+                "result": [
+                    {"id": "z2", "name": "otp.example.org", "status": "active", "paused": False},
+                    {"id": "z_pend", "name": "pending.example.com", "status": "pending", "paused": False},
+                    {"id": "z_pause", "name": "paused.example.com", "status": "active", "paused": True},
+                ],
+                "result_info": {"page": 1, "total_pages": 2},
+            },
+            {
+                "success": True,
+                "result": [
+                    {"id": "z1", "name": "auth.example.net", "status": "active", "paused": False},
+                ],
+                "result_info": {"page": 2, "total_pages": 2},
+            },
+        ]
+        with patch.object(cf_mod, "_load_cf_token", return_value="dummy-token"), patch.object(
+            cf_mod, "_cf_request", side_effect=pages
+        ):
+            zones = cf_mod.list_active_cloudflare_zones()
+
+        self.assertEqual(
+            zones,
+            [
+                {"domain": "auth.example.net", "zone_id": "z1", "status": "active"},
+                {"domain": "otp.example.org", "zone_id": "z2", "status": "active"},
+            ],
+        )
 
 
 if __name__ == "__main__":

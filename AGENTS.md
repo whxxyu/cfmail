@@ -74,7 +74,9 @@ curl -s "http://127.0.0.1:8095/api/messages/<id>" \
 | Keep address permanently (immune to expiry) | `PATCH /api/inboxes/{email}` with `{"pinned": true}` |
 | Delete address + cascade messages (re-enables SMTP reject) | `DELETE /api/inboxes/{email}` |
 | Delete single message | `DELETE /api/messages/{id}` |
+| Mark all unread messages as read (optional `{"to": ...}` / `{"domain": ...}`) | `POST /api/messages/read-all` with `{}` |
 | Change default retention for **new** addresses (`24`, `168`, `720` hours) | `PATCH /api/settings` with `{"retention_hours": 168, "apply_existing": false}` |
+| Auto-scan active Cloudflare zones (shows `registered` status for 1-click add) | `GET /api/domains/scan` |
 | Add domain + 1-click Cloudflare Email Routing provisioning | `POST /api/domains` with `{"domain": "new.example.com", "auto_cloudflare": true}` |
 | Remove domain (minimum 1 active domain required) | `DELETE /api/domains/{domain}` |
 | Health & system metrics | `GET /health` (unauthenticated) / `GET /api/stats` (authenticated) |
@@ -143,7 +145,8 @@ Do **NOT** violate these when modifying the codebase:
   - Do **not** add a top "Latest OTP" banner or duplicate `+ Domain` button inside `Cloudflare Mail.app` (window titles must stay symmetrical and centered).
   - Preserve **OLED Cyber Cobalt** (Dark) + **Daylight Cobalt** (Light) crisp geometry (`14px` windows, `9px` inputs/buttons, zero cloudy haze).
   - Preserve **Separated Pinned + 5 Recent Strips & Searchable Pickers** in `Cloudflare Mail.app` (conditional `★ Pinned` 1-line strip when ≥1 address is pinned; `● Alamat (N) ▾` → `Addresses.app` + 5 newest non-pinned chips in a 1-line horizontal scroll strip with desktop mouse-wheel scroll; domain switcher `@domain ▾` → `SelectDomain.app`), clean domain switching, and 2-tap inline delete confirmation (`armOrConfirm`).
-  - Preserve **Draft 5 Inbox UX**: Gmail Search Pill (`≡` slide-over drawer with `Utama`, `Semua Kotak Masuk`, `Belum Dibaca`, `Kode OTP`, `Magic Link`), active-filter reset chip (`✕`) hidden in default mode, and conditional Smart Alert bar (`● N baru di ... [Buka →]`).
+  - Preserve **Draft 5 Inbox UX**: Gmail Search Pill (`≡` slide-over drawer with `Utama`, `Semua Kotak Masuk`, `Belum Dibaca`, `Kode OTP`, `Magic Link`, plus conditional **Tandai semua dibaca** action and `✓✓` quick button when unread > 0), active-filter reset chip (`✕`) hidden in default mode, and conditional Smart Alert bar (`● N baru di ... [Buka →]`).
+  - Preserve **Cloudflare Auto-Scan** inside `DomainManager.app` (`GET /api/domains/scan` → 1-click `+ Tambah` for active unregistered zones without manual typing, keeping manual add as fallback).
   - Keep `.gen-btn` flush right on desktop, `iframe.body-iframe` flex full-height inside `.viewer-body`, mobile inputs `>= 16px` (prevents iOS auto-zoom), and zero horizontal overflow down to `360px`.
   - Avoid inline `onclick="..."` with dynamic URLs/strings; attach `addEventListener` cleanly and linkify plain-text URLs via DOM nodes (`createTextNode` + `createElement("a")`).
 

@@ -291,6 +291,15 @@ function syncUnreadIndicators() {
     }
   }
 
+  const readAllBtn = $("markAllReadBtn");
+  if (readAllBtn) readAllBtn.classList.toggle("hidden", totalUnread <= 0);
+  const gdReadSep = $("gdReadAllSep");
+  const gdReadBtn = $("gdMarkAllReadBtn");
+  const gdReadCnt = $("gdReadAllCnt");
+  if (gdReadSep) gdReadSep.classList.toggle("hidden", totalUnread <= 0);
+  if (gdReadBtn) gdReadBtn.classList.toggle("hidden", totalUnread <= 0);
+  if (gdReadCnt) gdReadCnt.textContent = totalUnread > 0 ? String(totalUnread) : "";
+
   // Conditional Smart Alert Strip: ONLY shown when viewing Email Ini & another address has unread mail
   const bar = $("otherUnreadBar");
   const barText = $("otherUnreadText");
@@ -316,6 +325,28 @@ function syncUnreadIndicators() {
   }
 
   document.title = totalUnread > 0 ? `(${totalUnread}) CFMail.app` : "CFMail.app — OTP Workspace";
+}
+
+async function markAllRead() {
+  const btn = $("markAllReadBtn");
+  const gdBtn = $("gdMarkAllReadBtn");
+  if (btn) btn.disabled = true;
+  if (gdBtn) gdBtn.disabled = true;
+  try {
+    const res = await api("/api/messages/read-all", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    closeInboxDrawer();
+    await Promise.all([loadMessages(), refreshInboxes()]);
+    const n = res.updated || 0;
+    showToast(n > 0 ? `${n} email ditandai telah dibaca` : "Semua email sudah dibaca");
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+    if (gdBtn) gdBtn.disabled = false;
+  }
 }
 
 function buildAddressChipHtml(item, active) {
@@ -995,19 +1026,24 @@ async function openAddressesModal() {
 }
 
 async function openDomainsModal() {
-  const { items } = await api("/api/domains");
-  const rows = (items || []).map((d) => `
-    <div class="dom-row">
-      <div>
-        <div class="mono" style="font-weight:700;color:var(--text)">${esc(d.domain)}</div>
-        <div style="font-size:11px;color:var(--ok-fg)">${d.zone_id ? `Active Routing • CF (${esc(d.zone_id.slice(0, 8))})` : "Active Routing"}</div>
-      </div>
-      <button class="os-btn danger" style="padding:5px 10px;font-size:12px" onclick="deleteDomainUI('${esc(d.domain)}', this)">Hapus</button>
-    </div>
-  `).join("");
+  const initial = await api("/api/domains");
+  let activeItems = initial.items || [];
+  let scannedZones = [];
 
   openModal("DomainManager.app", `
+    <div id="cfScanCard" class="cf-scan-card">
+      <div class="cf-scan-head">
+        <div class="cf-scan-title">
+          <span>Cloudflare Auto-Scan</span>
+          <span id="cfScanBadge" class="cf-scan-badge">Scanning...</span>
+        </div>
+        <button id="cfScanBtn" type="button" class="os-btn cf-scan-btn">↻ Scan</button>
+      </div>
+      <div id="cfScanBody" class="cf-scan-status">Memindai zona aktif di Cloudflare...</div>
+    </div>
+
     <form id="addDomForm" style="display:flex;flex-direction:column;gap:10px">
+      <div class="dom-sec-lbl">Tambah Manual</div>
       <div class="dom-form-row">
         <input id="newDomInput" class="os-input mono" type="text" placeholder="contoh: domainbaru.com" autocapitalize="off" autocorrect="off" spellcheck="false" required />
         <button id="addDomSubmit" type="submit" class="os-btn pri">Tambah</button>
@@ -1018,8 +1054,134 @@ async function openDomainsModal() {
       </label>
       <div id="domErr" class="err-msg"></div>
     </form>
-    <div style="display:flex;flex-direction:column;gap:8px">${rows}</div>
+
+    <div class="dom-sec-lbl" id="domActiveLbl">Domain Aktif (${activeItems.length})</div>
+    <div id="domActiveList" style="display:flex;flex-direction:column;gap:8px"></div>
   `);
+
+  const renderActiveList = () => {
+    const box = $("domActiveList");
+    const lbl = $("domActiveLbl");
+    if (!box) return;
+    if (lbl) lbl.textContent = `Domain Aktif (${activeItems.length})`;
+    box.innerHTML = activeItems.map((d) => `
+      <div class="dom-row">
+        <div>
+          <div class="mono" style="font-weight:700;color:var(--text)">${esc(d.domain)}</div>
+          <div style="font-size:11px;color:var(--ok-fg)">${d.zone_id ? `Active Routing • CF (${esc(d.zone_id.slice(0, 8))})` : "Active Routing"}</div>
+        </div>
+        <button type="button" class="os-btn danger" data-del-dom="${esc(d.domain)}" style="padding:5px 10px;font-size:12px">Hapus</button>
+      </div>
+    `).join("");
+
+    box.querySelectorAll("[data-del-dom]").forEach((btn) => {
+      const dom = btn.dataset.delDom;
+      btn.addEventListener("click", () => {
+        armOrConfirm(btn, "Yakin?", async () => {
+          try {
+            await api(`/api/domains/${encodeURIComponent(dom)}`, { method: "DELETE" });
+            await refreshDomains();
+            const fresh = await api("/api/domains");
+            activeItems = fresh.items || [];
+            scannedZones = scannedZones.map((z) => (z.domain === dom ? { ...z, registered: false } : z));
+            renderActiveList();
+            if (scannedZones.length) renderScanBody();
+            showToast(`Domain ${dom} dihapus`);
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      });
+    });
+  };
+
+  const renderScanBody = () => {
+    const body = $("cfScanBody");
+    const badge = $("cfScanBadge");
+    if (!body || !badge) return;
+    const available = scannedZones.filter((z) => !z.registered);
+    if (!scannedZones.length) {
+      badge.className = "cf-scan-badge";
+      badge.textContent = "0 zona";
+      body.className = "cf-scan-status";
+      body.textContent = "Tidak ada zona aktif terdeteksi di akun Cloudflare.";
+      return;
+    }
+    if (!available.length) {
+      badge.className = "cf-scan-badge ok";
+      badge.textContent = "✓ Sinkron";
+      body.className = "cf-scan-status";
+      body.textContent = `Semua ${scannedZones.length} domain aktif Cloudflare sudah terhubung.`;
+      return;
+    }
+    badge.className = "cf-scan-badge";
+    badge.textContent = `${available.length} baru`;
+    body.className = "cf-scan-list";
+    body.innerHTML = available.map((z) => `
+      <div class="cf-scan-row">
+        <div>
+          <div class="cf-scan-dom">${esc(z.domain)}</div>
+          <div class="cf-scan-sub">Active Zone • CF (${esc(z.zone_id.slice(0, 8))})</div>
+        </div>
+        <button type="button" class="os-btn pri cf-scan-add-btn" data-scan-add="${esc(z.domain)}">+ Tambah</button>
+      </div>
+    `).join("");
+
+    body.querySelectorAll("[data-scan-add]").forEach((btn) => {
+      const dom = btn.dataset.scanAdd;
+      btn.addEventListener("click", async () => {
+        if ($("domErr")) $("domErr").textContent = "";
+        btn.disabled = true;
+        btn.textContent = "Setup...";
+        try {
+          await api("/api/domains", {
+            method: "POST",
+            body: JSON.stringify({ domain: dom, auto_cloudflare: true }),
+          });
+          await refreshDomains();
+          const fresh = await api("/api/domains");
+          activeItems = fresh.items || [];
+          scannedZones = scannedZones.map((z) => (z.domain === dom ? { ...z, registered: true } : z));
+          renderActiveList();
+          renderScanBody();
+          showToast(`Domain ${dom} aktif!`);
+        } catch (err) {
+          if ($("domErr")) $("domErr").textContent = err.message;
+          btn.disabled = false;
+          btn.textContent = "+ Tambah";
+        }
+      });
+    });
+  };
+
+  const runScan = async () => {
+    const body = $("cfScanBody");
+    const badge = $("cfScanBadge");
+    const scanBtn = $("cfScanBtn");
+    if (!body || !badge) return;
+    if (scanBtn) scanBtn.disabled = true;
+    badge.className = "cf-scan-badge";
+    badge.textContent = "Scanning...";
+    body.className = "cf-scan-status";
+    body.textContent = "Memindai zona aktif di Cloudflare...";
+    try {
+      const res = await api("/api/domains/scan");
+      if (!$("cfScanBody")) return;
+      scannedZones = res.zones || [];
+      renderScanBody();
+    } catch (err) {
+      if (!$("cfScanBody")) return;
+      badge.className = "cf-scan-badge";
+      badge.textContent = "Offline";
+      body.className = "cf-scan-status";
+      body.textContent = err.message || "Gagal memindai Cloudflare";
+    } finally {
+      if ($("cfScanBtn")) $("cfScanBtn").disabled = false;
+    }
+  };
+
+  renderActiveList();
+  $("cfScanBtn")?.addEventListener("click", runScan);
 
   $("addDomForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1028,21 +1190,31 @@ async function openDomainsModal() {
     btn.disabled = true;
     btn.textContent = "Setting up...";
     try {
-      const domain = $("newDomInput").value.trim();
+      const domain = $("newDomInput").value.trim().toLowerCase();
       const auto_cloudflare = $("autoCfChk").checked;
       await api("/api/domains", {
         method: "POST",
         body: JSON.stringify({ domain, auto_cloudflare }),
       });
       await refreshDomains();
+      const fresh = await api("/api/domains");
+      activeItems = fresh.items || [];
+      scannedZones = scannedZones.map((z) => (z.domain === domain ? { ...z, registered: true } : z));
+      $("newDomInput").value = "";
+      renderActiveList();
+      if (scannedZones.length) renderScanBody();
       showToast(`Domain ${domain} aktif!`);
-      await openDomainsModal();
     } catch (err) {
       $("domErr").textContent = err.message;
-      btn.disabled = false;
-      btn.textContent = "Tambah";
+    } finally {
+      if ($("addDomSubmit")) {
+        $("addDomSubmit").disabled = false;
+        $("addDomSubmit").textContent = "Tambah";
+      }
     }
   });
+
+  runScan();
 }
 
 window.deleteDomainUI = function(dom, btnEl) {
@@ -1225,6 +1397,8 @@ $("inboxMenuBtn").addEventListener("click", () => {
 });
 $("inboxDrawerCloseBtn").addEventListener("click", closeInboxDrawer);
 $("inboxDrawerBackdrop").addEventListener("click", closeInboxDrawer);
+$("markAllReadBtn")?.addEventListener("click", markAllRead);
+$("gdMarkAllReadBtn")?.addEventListener("click", markAllRead);
 
 $("inboxScopeTag").addEventListener("click", () => {
   if (inboxChipFilter !== "all") {

@@ -326,6 +326,27 @@ def get_latest_otp(
         }
 
 
+def mark_messages_read(
+    db_path: str,
+    recipient: str | None = None,
+    domain: str | None = None,
+) -> int:
+    """Mark active unread messages as read (all, or filtered by recipient/domain)."""
+    now = int(time.time())
+    clauses = ["is_read = 0", "expires_at > ?"]
+    params: list[Any] = [now]
+    if recipient:
+        clauses.append("recipient = ?")
+        params.append(recipient.strip().lower())
+    if domain:
+        clauses.append("domain = ?")
+        params.append(domain.strip().lower())
+    where_sql = " AND ".join(clauses)
+    with get_conn(db_path) as conn:
+        cur = conn.execute(f"UPDATE messages SET is_read = 1 WHERE {where_sql}", params)
+        return cur.rowcount
+
+
 def delete_message(db_path: str, msg_id: int) -> bool:
     with get_conn(db_path) as conn:
         cur = conn.execute("DELETE FROM messages WHERE id = ?", (msg_id,))

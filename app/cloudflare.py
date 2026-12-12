@@ -48,25 +48,57 @@ def _cf_request(token: str, method: str, path: str, payload: dict[str, Any] | No
         raise RuntimeError(f"Cloudflare API {exc.code}: {msg}") from exc
 
 
-def provision_domain_email_routing(domain: str) -> str:
+def list_active_cloudflare_zones(max_pages: int = 10) -> list[dict[str, str]]:
+    """Return active, unpaused zones visible to the configured Cloudflare API token."""
+    token = _load_cf_token()
+    if not token:
+        raise RuntimeError("Cloudflare API token tidak ditemukan (set CF_API_TOKEN atau CF_API_TOKEN_FILE)")
+
+    discovered: dict[str, dict[str, str]] = {}
+    for page in range(1, max_pages + 1):
+        q = urllib.parse.urlencode({"status": "active", "per_page": 50, "page": page})
+        res = _cf_request(token, "GET", f"/zones?{q}")
+        zones = res.get("result") or []
+        for z in zones:
+            name = str(z.get("name") or "").strip().lower().rstrip(".")
+            zone_id = str(z.get("id") or "").strip()
+            status = str(z.get("status") or "").strip().lower()
+            if not name or not zone_id or status != "active" or z.get("paused"):
+                continue
+            discovered[name] = {
+                "domain": name,
+                "zone_id": zone_id,
+                "status": status,
+            }
+        info = res.get("result_info") or {}
+        total_pages = int(info.get("total_pages") or 1)
+        if page >= total_pages or not zones:
+            break
+
+    return [discovered[k] for k in sorted(discovered)]
+
+
+def provision_domain_email_routing(domain: str, zone_id: str | None = None) -> str:
     """Enable Email Routing, MX/SPF DNS, and catch-all -> cfmail-ingest Worker on Cloudflare."""
     token = _load_cf_token()
     if not token:
         raise RuntimeError("Cloudflare API token tidak ditemukan (set CF_API_TOKEN atau CF_API_TOKEN_FILE)")
 
-    q = urllib.parse.urlencode({"name": domain})
-    zones_res = _cf_request(token, "GET", f"/zones?{q}")
-    zones = zones_res.get("result") or []
-    if not zones:
-        raise RuntimeError(f"Domain '{domain}' tidak ditemukan di akun Cloudflare")
+    resolved_zone_id = (zone_id or "").strip()
+    if not resolved_zone_id:
+        q = urllib.parse.urlencode({"name": domain})
+        zones_res = _cf_request(token, "GET", f"/zones?{q}")
+        zones = zones_res.get("result") or []
+        if not zones:
+            raise RuntimeError(f"Domain '{domain}' tidak ditemukan di akun Cloudflare")
+        resolved_zone_id = str(zones[0]["id"])
 
-    zone_id = str(zones[0]["id"])
-    _cf_request(token, "POST", f"/zones/{zone_id}/email/routing/dns", {})
-    _cf_request(token, "POST", f"/zones/{zone_id}/email/routing/enable", {})
+    _cf_request(token, "POST", f"/zones/{resolved_zone_id}/email/routing/dns", {})
+    _cf_request(token, "POST", f"/zones/{resolved_zone_id}/email/routing/enable", {})
     _cf_request(
         token,
         "PUT",
-        f"/zones/{zone_id}/email/routing/rules/catch_all",
+        f"/zones/{resolved_zone_id}/email/routing/rules/catch_all",
         {
             "name": "cfmail catch-all to worker",
             "enabled": True,
@@ -74,4 +106,4 @@ def provision_domain_email_routing(domain: str) -> str:
             "actions": [{"type": "worker", "value": [WORKER_NAME]}],
         },
     )
-    return zone_id
+    return resolved_zone_id

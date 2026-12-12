@@ -24,7 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app.cloudflare import provision_domain_email_routing
+from app.cloudflare import list_active_cloudflare_zones, provision_domain_email_routing
 from app.config import BASE_DIR, get_settings
 from app.db import (
     add_domain,
@@ -44,6 +44,7 @@ from app.db import (
     list_domains,
     list_inboxes,
     list_messages,
+    mark_messages_read,
     set_inbox_pinned,
     set_retention_hours,
     upsert_inbox,
@@ -278,6 +279,11 @@ class UpdateSettingsRequest(BaseModel):
     apply_existing: bool = False
 
 
+class MarkReadRequest(BaseModel):
+    to: str | None = None
+    domain: str | None = None
+
+
 @app.get("/health")
 def health() -> JSONResponse:
     db_ok = False
@@ -476,6 +482,32 @@ def get_domains() -> dict[str, Any]:
     return {"domains": [r["domain"] for r in rows], "items": rows}
 
 
+@app.get("/api/domains/scan", dependencies=[Depends(require_api_auth)])
+async def scan_cloudflare_domains() -> dict[str, Any]:
+    try:
+        zones = await asyncio.to_thread(list_active_cloudflare_zones)
+    except RuntimeError as exc:
+        msg = str(exc)
+        status = 400 if "token tidak ditemukan" in msg.lower() else 502
+        raise HTTPException(status_code=status, detail=msg) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    existing = {r["domain"].strip().lower() for r in list_domains(settings.db_path)}
+    enriched = [
+        {
+            "domain": z["domain"],
+            "zone_id": z["zone_id"],
+            "status": z["status"],
+            "registered": z["domain"] in existing,
+        }
+        for z in zones
+    ]
+    enriched.sort(key=lambda item: (item["registered"], item["domain"]))
+    available = sum(1 for item in enriched if not item["registered"])
+    return {"zones": enriched, "total": len(enriched), "available": available}
+
+
 @app.post("/api/domains", dependencies=[Depends(require_api_auth)])
 async def create_domain(payload: AddDomainRequest) -> JSONResponse:
     domain = payload.domain.strip().lower().rstrip(".")
@@ -581,6 +613,15 @@ def get_messages(
         limit=limit,
     )
     return {"messages": items, "count": len(items)}
+
+
+@app.post("/api/messages/read-all", dependencies=[Depends(require_api_auth)])
+def mark_all_messages_read(payload: MarkReadRequest | None = None) -> dict[str, int]:
+    to = payload.to.strip().lower() if payload and payload.to else None
+    domain = payload.domain.strip().lower() if payload and payload.domain else None
+    updated = mark_messages_read(settings.db_path, recipient=to, domain=domain)
+    _log(logging.INFO, "messages_marked_read", updated=updated, recipient=to, domain=domain)
+    return {"updated": updated}
 
 
 @app.get("/api/messages/{msg_id}", dependencies=[Depends(require_api_auth)])
